@@ -210,7 +210,7 @@ git push
 
 ที่ **Settings → Pages → Custom domain** ใส่ชื่อโดเมนแล้วกด **Save** จากนั้นตั้งค่า DNS ตามคำแนะนำของ GitHub (<https://docs.github.com/pages/configuring-a-custom-domain-for-your-github-pages-site>) เมื่อเผยแพร่ผ่าน GitHub Actions ไม่ต้องมีไฟล์ `CNAME` ใน repository (GitHub จะไม่สร้างให้ และถ้ามีก็จะไม่ถูกใช้) ส่วนใบรับรอง HTTPS GitHub จะออกให้เอง ซึ่งอาจใช้เวลาถึง 24 ชั่วโมง เมื่อตัวเลือกพร้อมแล้วควรติ๊ก **Enforce HTTPS**
 
-หลังเปลี่ยนชื่อโดเมน ให้ค้นหาข้อความ `https://tamapisak.github.io/buddhist-dhamma/` ในไฟล์ `.html` ทุกไฟล์ (แท็ก `og:image`) และใน `sitemap.xml` แล้วแทนที่ด้วยที่อยู่ใหม่ เช่น `https://ชื่อโดเมน/` เพราะ Facebook ต้องใช้ที่อยู่ภาพแบบเต็ม
+ปัจจุบันเว็บไซต์ใช้โดเมน `https://kammathanclub.com/` (จดที่ Cloudflare Registrar เมื่อ 25 พ.ย. 2569 ระเบียน DNS ตั้งแบบ DNS only: A และ AAAA ของโดเมนหลักชี้ไปที่ GitHub Pages และ `www` เป็น CNAME ไปที่ `tamapisak.github.io`) ที่อยู่เดิม `https://tamapisak.github.io/buddhist-dhamma/` จะพาไปยังโดเมนใหม่เอง หากย้ายโดเมนอีกครั้ง ให้ค้นหาข้อความ `https://kammathanclub.com/` ในไฟล์ `.html` ทุกไฟล์ (แท็ก `og:image`) และใน `sitemap.xml` แล้วแทนที่ด้วยที่อยู่ใหม่ เพราะ Facebook ต้องใช้ที่อยู่ภาพแบบเต็ม
 
 ### 6.4 บริการอื่น
 
