@@ -19,8 +19,8 @@ window.SITE = {
 
   // โลโก้: เมื่อได้รับไฟล์โลโก้จริง ให้วางไว้ใน assets/images/ แล้วแก้ path ด้านล่าง
   // และเปลี่ยน logoIsPlaceholder เป็น false
-  logo: "assets/logo-placeholder.svg",
-  logoIsPlaceholder: true,
+  logo: "assets/images/logo.png",
+  logoIsPlaceholder: false,
 
   // true  = แสดงเนื้อหาตัวอย่างพร้อมป้าย "ตัวอย่าง" (ใช้ระหว่างจัดทำเว็บไซต์)
   // false = ซ่อนเนื้อหาตัวอย่างทั้งหมด (ใช้เมื่อเผยแพร่จริง)
