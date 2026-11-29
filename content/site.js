@@ -27,14 +27,15 @@ window.SITE = {
   showSampleContent: true,
 
   nav: [
-    { href: "index.html",      label: "หน้าแรก",           page: "home" },
-    { href: "about.html",      label: "เกี่ยวกับชมรม",      page: "about" },
-    { href: "dhamma.html",     label: "คลังธรรมะ",          page: "dhamma" },
-    { href: "academic.html",   label: "บทความวิชาการ",      page: "academic" },
-    { href: "teachers.html",   label: "ครูบาอาจารย์",       page: "teachers" },
-    { href: "media.html",      label: "สื่อธรรมะ",          page: "media" },
-    { href: "activities.html", label: "กิจกรรมและจิตอาสา",  page: "activities" },
-    { href: "contact.html",    label: "ติดต่อเรา",          page: "contact" }
+    { href: "index.html",      label: "หน้าแรก",              page: "home" },
+    { href: "about.html",      label: "ชมรมญาติธรรมฯ",        page: "about" },
+    { href: "kammathan.html",  label: "ชมรมพุทธธรรมกรรมฐาน",   page: "kammathan" },
+    { href: "teachers.html",   label: "ครูบาอาจารย์",          page: "teachers" },
+    { href: "academic.html",   label: "บทความวิชาการ",         page: "academic" },
+    { href: "journals.html",   label: "วารสารวิชาการ",         page: "journals" },
+    { href: "media.html",      label: "สื่อธรรมะ",             page: "media" },
+    { href: "activities.html", label: "กิจกรรมและจิตอาสา",     page: "activities" },
+    { href: "contact.html",    label: "ติดต่อเรา",             page: "contact" }
   ],
 
   // หัวข้อสำหรับตัวกรองในคลังธรรมะ (ต้องตรงกับค่า topic ในบทความ)

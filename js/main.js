@@ -333,14 +333,20 @@
     var onChange = function () { if (mq.matches) setOpen(false); };
     if (mq.addEventListener) mq.addEventListener('change', onChange); else if (mq.addListener) mq.addListener(onChange);
 
-    // From 1260px (css/style.css) the menu is one row. When that row does not fit, e.g. at the
-    // larger text sizes, html.nav-collapse keeps the menu button instead of overflowing the page.
+    // From 1260px (css/style.css) the menu is one row. When that row does not fit, html.nav-compact
+    // first shows the logo without the club name and a slightly smaller font; when even that does not
+    // fit, e.g. at the larger text sizes, html.nav-collapse keeps the menu button instead of overflowing the page.
     function fitNav() {
       var root = document.documentElement;
       var inner = $('.header-inner');
       var was = root.classList.contains('nav-collapse');
       root.classList.remove('nav-collapse');
-      var collapse = !!inner && window.innerWidth >= 1260 && inner.scrollWidth > inner.clientWidth + 1;
+      root.classList.remove('nav-compact');
+      var overflows = function () { return inner.scrollWidth > inner.clientWidth + 1; };
+      var compact = !!inner && window.innerWidth >= 1260 && overflows();
+      root.classList.toggle('nav-compact', compact);
+      var collapse = compact && overflows();
+      if (collapse) root.classList.remove('nav-compact');
       root.classList.toggle('nav-collapse', collapse);
       // The row disappeared under the focused control (e.g. the text-size button): move focus to the menu button.
       if (!was && collapse && nav.contains(document.activeElement)) btn.focus();

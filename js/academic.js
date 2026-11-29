@@ -56,7 +56,7 @@
     if (p.pdf) actions.push(extLink(p.pdf, 'btn btn-secondary', I.book, 'เปิดไฟล์ PDF'));
     actions.push('<button type="button" class="btn btn-secondary" data-cite="' + i + '">' + I.link + '<span>คัดลอกรายการอ้างอิง</span></button>');
 
-    return '<article class="paper" aria-labelledby="paper-' + i + '-title">' +
+    return '<article class="paper"' + (p.id ? ' id="' + esc(p.id) + '"' : '') + ' aria-labelledby="paper-' + i + '-title">' +
       '<div class="card-top"><span class="tag">' + esc(p.type || 'บทความวิชาการ') + '</span>' + S.sampleBadge(p) + '</div>' +
       '<h2 class="paper-title" id="paper-' + i + '-title">' + esc(p.title) + '</h2>' +
       (p.titleEn ? '<p class="paper-en" lang="en">' + esc(p.titleEn) + '</p>' : '') +
