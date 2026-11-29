@@ -333,9 +333,9 @@
     var onChange = function () { if (mq.matches) setOpen(false); };
     if (mq.addEventListener) mq.addEventListener('change', onChange); else if (mq.addListener) mq.addListener(onChange);
 
-    // From 1260px (css/style.css) the menu is one row. When that row does not fit, html.nav-compact
-    // first shows the logo without the club name and a slightly smaller font; when even that does not
-    // fit, e.g. at the larger text sizes, html.nav-collapse keeps the menu button instead of overflowing the page.
+    // From 1260px (css/style.css) the header has two rows and the menu is the second row. When that row does
+    // not fit, html.nav-compact first gives its items narrower padding; when even that does not fit,
+    // e.g. at the larger text sizes, html.nav-collapse keeps the menu button instead of overflowing the page.
     function fitNav() {
       var root = document.documentElement;
       var inner = $('.header-inner');

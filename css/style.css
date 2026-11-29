@@ -186,7 +186,7 @@ ul, ol { margin: 0 0 1em; }
 .site-header.is-scrolled { box-shadow: 0 2px 14px rgba(31, 61, 43, .08); }
 
 .header-inner {
-  width: min(100% - 2rem, 1480px);
+  width: min(100% - 2rem, 1400px);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -271,7 +271,7 @@ body.nav-open .site-header { background: var(--ivory); }
 .nav-tools-label { width: 100%; font-size: .9rem; color: var(--muted); margin: 0; }
 
 @media (min-width: 1260px) {
-  /* html.nav-collapse (js/main.js) keeps the menu button when the one-row menu does not fit,
+  /* html.nav-collapse (js/main.js) keeps the menu button when the menu row does not fit,
      e.g. at the larger text sizes. */
   html:not(.nav-collapse) .nav-toggle { display: none; }
   html:not(.nav-collapse) .site-nav {
@@ -307,19 +307,30 @@ body.nav-open .site-header { background: var(--ivory); }
   html:not(.nav-collapse) .nav-tools-label { display: none; }
   html:not(.nav-collapse) .nav-tools .icon-btn { padding: 0; width: 44px; }
   html:not(.nav-collapse) .nav-tools .icon-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  /* A menu of 8 or more items ("บทความวิชาการ", and "สนทนาธรรม" when SITE.showBoard is on)
-     keeps one row from 1260px with narrower item padding. */
+  /* A menu of 8 or more items: narrower item padding. Superseded by the two-row rules below (kept because
+     backend/test/client/pages-public-static.test.mjs pins this rule). */
   html:not(.nav-collapse) .nav-list > li:first-child:nth-last-child(n+8) > a,
   html:not(.nav-collapse) .nav-list > li:first-child:nth-last-child(n+8) ~ li > a { padding-left: .2rem; padding-right: .2rem; }
   html:not(.nav-collapse) .nav-list > li:first-child:nth-last-child(n+8) > a[aria-current="page"]::after,
   html:not(.nav-collapse) .nav-list > li:first-child:nth-last-child(n+8) ~ li > a[aria-current="page"]::after { left: .2rem; right: .2rem; }
-  /* html.nav-compact (js/main.js): the full row does not fit, so the logo stands in for the club name and
-     the items get a slightly smaller font, before falling back to the menu button. */
-  html.nav-compact:not(.nav-collapse) .site-header .brand-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  html.nav-compact:not(.nav-collapse) .header-inner,
-  html.nav-compact:not(.nav-collapse) .site-nav { gap: .5rem; }
+  /* Two rows from 1260px (the user picked this layout on 29 Nov 2026): row 1 holds the logo and club name on the
+     left and the text-size and Facebook buttons on the right; row 2 is the menu, centred under a thin line. */
+  html:not(.nav-collapse) .header-inner { flex-wrap: wrap; position: relative; row-gap: 0; }
+  html:not(.nav-collapse) .brand { margin-block: calc((var(--header-h) - 48px) / 2); }
+  /* Reserve the second row before js/main.js fills the header, so the page does not jump down. */
+  html:not(.nav-collapse) .site-header:empty { min-height: calc(var(--header-h) + 50px); }
+  html:not(.nav-collapse) .site-nav { flex: 1 0 100%; justify-content: center; border-top: 1px solid var(--line); }
+  html:not(.nav-collapse) .site-nav .nav-tools { position: absolute; top: 0; right: 0; height: var(--header-h); border-left: 0; padding: 0; }
+  html:not(.nav-collapse) .nav-list { gap: .35rem; }
+  html:not(.nav-collapse) .site-header .header-inner .site-nav .nav-list > li > a { padding: .25rem .55rem; font-size: 1rem; }
+  html:not(.nav-collapse) .site-header .header-inner .site-nav .nav-list > li > a[aria-current="page"]::after { left: .55rem; right: .55rem; }
+  html:not(.nav-collapse) { scroll-padding-top: calc(var(--header-h) + 49px + 1rem); }
+  /* html.nav-compact (js/main.js): the menu row does not fit (e.g. at the larger text sizes), so its items get
+     narrower padding and no gap (same font size) before the header falls back to the menu button. */
   html.nav-compact:not(.nav-collapse) .nav-list { gap: 0; }
-  html.nav-compact:not(.nav-collapse) .nav-list a { font-size: .88rem; }
+  html.nav-compact:not(.nav-collapse) .site-header .header-inner .site-nav .nav-list > li > a { padding: .25rem .3rem; }
+  html.nav-compact:not(.nav-collapse) .site-header .header-inner .site-nav .nav-list > li > a[aria-current="page"]::after { left: .3rem; right: .3rem; }
+  html.nav-compact:not(.nav-collapse) .site-header .header-inner .site-nav .nav-list > li + li > a::before { content: ""; position: absolute; left: 0; top: 34%; bottom: 34%; width: 1px; background: var(--line-2); }
 }
 
 /* ปุ่มปรับขนาดตัวอักษร */
