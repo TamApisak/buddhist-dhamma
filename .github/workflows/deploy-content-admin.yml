@@ -1,0 +1,186 @@
+# นำระบบผู้ดูแลเนื้อหา (content admin) ขึ้น Cloudflare Workers
+# ที่อยู่ของระบบ: https://admin.kammathanclub.com (Worker ชื่อ kammathan-content-admin)
+#
+# ทำงานเมื่อ push ไปยัง branch "main" ที่แก้ไฟล์ในโฟลเดอร์ content-admin/ หรือแก้ไฟล์นี้
+# และเมื่อกด Run workflow เองในแท็บ Actions
+#
+# ขั้นที่ 1 รันชุดทดสอบด้วย Node 22 และตรวจรูปแบบไฟล์ content/teachers.js กับ content/academic.js
+#          หากไม่ผ่าน จะไม่นำขึ้น
+# ขั้นที่ 2 นำขึ้น ทำงานใน GitHub Environment ชื่อ "content-admin" ซึ่งตั้งให้เจ้าของ repository
+#          ต้องกดอนุมัติ (Review deployments › Approve and deploy) ก่อนทุกครั้ง
+#          จากนั้นตรวจไฟล์ตั้งค่าว่าตรงกับค่าที่ล็อกไว้ แล้วนำขึ้นด้วย wrangler 4.158.0
+#
+# รหัสลับ 2 ค่าเก็บเป็น Environment secrets ของ "content-admin" (content-admin/SETUP-TH.md ขั้นที่ 5–6)
+#   CLOUDFLARE_API_TOKEN   โทเค็น API ของ Cloudflare สำหรับนำ Worker ขึ้น
+#   CLOUDFLARE_ACCOUNT_ID  รหัสบัญชี Cloudflare
+# ถ้ายังไม่ได้ตั้งค่า workflow จะแจ้งเตือนแล้วข้ามการนำขึ้น โดยไม่ถือว่าล้มเหลว
+#
+# REPO_TOKEN และ EDITOR_EMAILS ไม่ได้ใช้ที่นี่ ตั้งเป็น Secret ของ Worker ในหน้า Cloudflare เท่านั้น
+# workflow นี้แยกจากการนำเว็บขึ้น GitHub Pages (deploy-pages.yml) ซึ่งไม่เผยแพร่โฟลเดอร์ content-admin/
+# การบันทึกเนื้อหาจากระบบ (commit ที่แก้ content/ และ assets/) ไม่ทำให้ workflow นี้ทำงาน
+#
+# Why the approval and the checks (DESIGN.md §15): the Worker's REPO_TOKEN can push anything under
+# content-admin/, and a push starts this workflow. It cannot change this file (that needs the
+# Workflows permission) and cannot approve a deployment (that needs Deployments: write). Without
+# the checks, such a push could rename the Worker (and inherit another Worker's secrets), add
+# routes, a build command, an npm "bin", a .wrangler/ redirect or a wrangler config file in a parent
+# folder, and run its own commands next to the Cloudflare token. So the deploy job:
+#   - waits for the owner's approval (environment "content-admin"), and only then sees the secrets;
+#   - refuses wrangler.toml and package.json unless their SHA-256 equals the pins below;
+#   - allows only the known entries in content-admin/, and no symbolic link, dotfile,
+#     node_modules, nested package.json, tsconfig.json, jsconfig.json, or _headers or
+#     _redirects (Workers Static Assets would apply them to the editor UI) anywhere in it;
+#   - refuses wrangler, npm and environment files at the repository root;
+#   - runs `wrangler deploy --config wrangler.toml`, so no other configuration file is read.
+# After a reviewed change to content-admin/wrangler.toml or package.json, update the pins below
+# (shasum -a 256 content-admin/wrangler.toml content-admin/package.json). The test job checks them.
+
+name: Deploy content admin
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'content-admin/**'
+      - '.github/workflows/deploy-content-admin.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-content-admin
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test (Node 22)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: content-admin
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Run tests
+        run: node tools/run-tests.mjs
+
+      - name: Check the format of content/teachers.js and content/academic.js
+        run: node tools/content-format.mjs check
+
+  deploy:
+    name: Deploy to Cloudflare
+    needs: [test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Protection rules: a required reviewer (the owner) and deployments from main only. The job
+    # waits for approval before it starts, and only then can it read the environment's secrets.
+    environment:
+      name: content-admin
+      url: https://admin.kammathanclub.com
+    steps:
+      - name: Check that both Cloudflare secrets are set
+        id: secrets
+        # Only "true" or "false" reaches this step, never a secret value.
+        env:
+          HAS_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          if [ "$HAS_API_TOKEN" = "true" ] && [ "$HAS_ACCOUNT_ID" = "true" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "พบรหัสลับ Cloudflare ครบทั้ง 2 ค่า"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            msg="ยังไม่ได้ตั้งรหัสลับ CLOUDFLARE_API_TOKEN และ CLOUDFLARE_ACCOUNT_ID ใน Environment ชื่อ content-admin ให้ครบ จึงข้ามการนำระบบผู้ดูแลเนื้อหาขึ้น Cloudflare ในรอบนี้ (ไม่ถือว่าล้มเหลว): ตั้งที่ Settings → Environments → content-admin ตาม content-admin/SETUP-TH.md ขั้นที่ 5–6 แล้วกด Run workflow"
+            echo "::notice title=Cloudflare secrets are not set::${msg}"
+            printf '## %s\n' "${msg}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Checkout
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # wrangler 4.158.0 needs Node 22 or later.
+      - name: Set up Node.js 22
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # Runs from the repository root. test/deploy-workflow.test.mjs runs this same script.
+      - name: Check the deploy input (pinned config, known files only)
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          node - <<'EOF'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const crypto = require('node:crypto');
+          // SHA-256 of the reviewed content-admin/wrangler.toml and content-admin/package.json.
+          const PINS = {
+            'wrangler.toml': 'b839de18b062ce9d0b2dec0f008c3a425714b71a530b1417b67a42caa149e6af',
+            'package.json': '7e3dc074532e81c25b75e4bc3b4ab9a764f87ee8518874ddd36f102c77c43b6b',
+          };
+          const TOP_LEVEL = new Set(['README.md', 'SETUP-TH.md', 'dev', 'docs', 'package.json', 'public', 'src', 'test', 'tools', 'wrangler.toml']);
+          // _headers and _redirects in the assets folder would change the editor UI's headers or
+          // send its pages elsewhere (Workers Static Assets reads them).
+          const NEVER_INSIDE = /^(?:\..*|node_modules|package\.json|tsconfig\.json|jsconfig\.json|wrangler\..*|_headers|_redirects)$/;
+          const NEVER_AT_ROOT = /^(?:wrangler\.(?:json|jsonc|toml)|package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|pnpm-workspace\.yaml|bun\.lockb?|bunfig\.toml|\.npmrc|\.yarnrc(?:\.yml)?|\.pnpmfile\.cjs|node_modules|\.wrangler|tsconfig\.json|jsconfig\.json|\.env.*|\.dev\.vars.*)$/;
+          const problems = [];
+          const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+          const admin = 'content-admin';
+          for (const name of fs.readdirSync('.')) {
+            if (NEVER_AT_ROOT.test(name)) problems.push(`ไม่ควรมี ${name} ที่โฟลเดอร์หลักของ repository`);
+          }
+          if (!fs.existsSync(admin) || !fs.lstatSync(admin).isDirectory()) problems.push('ไม่พบโฟลเดอร์ content-admin/');
+          else {
+            for (const name of fs.readdirSync(admin)) {
+              if (!TOP_LEVEL.has(name)) problems.push(`ไม่ควรมี content-admin/${name}`);
+            }
+            for (const [name, pin] of Object.entries(PINS)) {
+              const file = path.join(admin, name);
+              if (!fs.existsSync(file) || !fs.lstatSync(file).isFile()) problems.push(`ไม่พบ content-admin/${name}`);
+              else if (sha256(file) !== pin) problems.push(`content-admin/${name} ไม่ตรงกับฉบับที่ตรวจแล้ว (SHA-256 ${sha256(file)}) ถ้าตั้งใจแก้ ให้แก้ค่า PINS ใน workflow นี้ด้วย`);
+            }
+            const walk = (dir) => {
+              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, entry.name);
+                const isTop = dir === admin;
+                if (entry.isSymbolicLink()) problems.push(`ไม่ควรมีลิงก์ (symlink) ${full}`);
+                else if (!entry.isFile() && !entry.isDirectory()) problems.push(`ไม่ควรมี ${full}`);
+                else if (NEVER_INSIDE.test(entry.name) && !(isTop && (entry.name === 'package.json' || entry.name === 'wrangler.toml'))) {
+                  problems.push(`ไม่ควรมี ${full}`);
+                } else if (entry.isDirectory()) walk(full);
+              }
+            };
+            walk(admin);
+          }
+          if (problems.length) {
+            for (const p of problems) console.log(`::error title=Unsafe deploy input::${p}`);
+            process.exit(1);
+          }
+          console.log('ไฟล์ตั้งค่าตรงกับฉบับที่ตรวจแล้ว และไม่มีไฟล์อื่นที่อาจรันคำสั่งระหว่างนำขึ้น');
+          EOF
+
+      # --config: wrangler reads this file only (no .wrangler/deploy redirect, no config in a
+      # parent folder).
+      - name: Deploy the Worker with wrangler 4.158.0
+        if: steps.secrets.outputs.ready == 'true'
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.158.0"
+          workingDirectory: content-admin
+          packageManager: npm
+          command: deploy --config wrangler.toml

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>ระบบผู้ดูแลเนื้อหา · ชมรมญาติธรรม พุทธธรรมกรรมฐาน</title>
+  <!-- A data: icon, so the browser never asks the Worker for /favicon.ico (img-src allows data:). -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='24' fill='%231F3D2B'/%3E%3Cpath fill='%23D9C28F' d='M24 10c4 4.6 6 9.4 6 14s-2.4 8.4-6 11c-3.6-2.6-6-6.4-6-11s2-9.4 6-14z'/%3E%3Cpath fill='%23B8975A' d='M22.6 35.2C16.4 34.8 11.4 31 9.6 24.2c5.2-.2 9.4 2.1 12 6zM25.4 35.2c6.2-.4 11.2-4.2 13-11-5.2-.2-9.4 2.1-12 6z'/%3E%3Cpath fill='none' stroke='%23D9C28F' stroke-width='2' stroke-linecap='round' d='M14 38.5h20'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">ข้ามไปยังเนื้อหา</a>
+
+  <header class="app-header">
+    <div class="wrap header-inner">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+          <circle cx="24" cy="24" r="23" fill="#1F3D2B" stroke="#B8975A" stroke-width="1.5"/>
+          <path fill="#D9C28F" d="M24 10c4 4.6 6 9.4 6 14s-2.4 8.4-6 11c-3.6-2.6-6-6.4-6-11s2-9.4 6-14z"/>
+          <path fill="#B8975A" d="M22.6 35.2C16.4 34.8 11.4 31 9.6 24.2c5.2-.2 9.4 2.1 12 6zM25.4 35.2c6.2-.4 11.2-4.2 13-11-5.2-.2-9.4 2.1-12 6z"/>
+          <path fill="none" stroke="#D9C28F" stroke-width="2" stroke-linecap="round" d="M14 38.5h20"/>
+        </svg>
+        <div class="brand-text">
+          <span class="brand-title">ระบบผู้ดูแลเนื้อหา</span>
+          <span class="brand-sub">ชมรมญาติธรรม พุทธธรรมกรรมฐาน</span>
+        </div>
+      </div>
+      <div class="header-tools">
+        <p class="who" id="who" hidden>เข้าสู่ระบบด้วย <span class="who-email" id="who-email"></span></p>
+        <div class="header-links">
+          <a class="hbtn" id="site-link" href="/" target="_blank" rel="noopener noreferrer" hidden>
+            <span>ดูเว็บไซต์</span>
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+            <span class="visually-hidden">(เปิดในแท็บใหม่)</span>
+          </a>
+          <a class="hbtn" href="/cdn-cgi/access/logout">ออกจากระบบ</a>
+        </div>
+      </div>
+    </div>
+    <nav class="tabs" id="tabs" aria-label="ส่วนของเนื้อหา" hidden>
+      <div class="wrap tabs-inner">
+        <a class="tab" href="#/teachers" data-section="teachers">ครูบาอาจารย์</a>
+        <a class="tab" href="#/academic" data-section="academic">บทความวิชาการ</a>
+        <a class="tab" href="#/history" data-section="history">ประวัติการแก้ไข</a>
+      </div>
+    </nav>
+  </header>
+
+  <!-- Shown when a request gets 401 or is redirected to the login page (the Access session expired). -->
+  <section class="session-banner" id="session-banner" aria-labelledby="session-title" hidden>
+    <div class="wrap session-inner">
+      <div class="session-copy">
+        <h2 class="session-title" id="session-title">กรุณาเข้าสู่ระบบใหม่</h2>
+        <p class="session-text">หมดเวลาเข้าสู่ระบบแล้ว ข้อความที่พิมพ์ไว้ยังอยู่ในหน้านี้ หากต้องการเก็บไว้ กรุณาคัดลอกก่อนโหลดหน้าใหม่</p>
+      </div>
+      <button type="button" class="btn btn-light" id="session-reload">โหลดหน้าใหม่</button>
+    </div>
+  </section>
+
+  <main class="wrap main" id="main">
+    <p class="loading"><span class="spinner" aria-hidden="true"></span><span>กำลังโหลด…</span></p>
+  </main>
+
+  <!-- Toasts are announced politely; the two regions below carry other announcements. -->
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <div class="visually-hidden" id="sr-status" role="status" aria-live="polite"></div>
+  <div class="visually-hidden" id="sr-alert" role="alert" aria-live="assertive"></div>
+
+  <dialog class="dialog" id="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-msg">
+    <div class="dialog-body">
+      <h2 class="dialog-title" id="dialog-title"></h2>
+      <p class="dialog-msg" id="dialog-msg"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" id="dialog-cancel">ยกเลิก</button>
+        <button type="button" class="btn btn-primary" id="dialog-ok">ตกลง</button>
+      </div>
+    </div>
+  </dialog>
+
+  <noscript>
+    <p class="wrap noscript">ระบบนี้ต้องใช้ JavaScript กรุณาเปิดใช้ JavaScript ในเบราว์เซอร์ แล้วโหลดหน้านี้ใหม่</p>
+  </noscript>
+</body>
+</html>

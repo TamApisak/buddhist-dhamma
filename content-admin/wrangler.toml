@@ -1,0 +1,78 @@
+# =====================================================================
+# Cloudflare Worker ของระบบผู้ดูแลเนื้อหา (content admin)
+# ที่อยู่: https://admin.kammathanclub.com · สัญญาการออกแบบ: docs/DESIGN.md · คู่มือตั้งค่า: SETUP-TH.md
+#
+# ค่าทุกค่าใน [vars] เป็นค่าสาธารณะ ใครก็เห็นได้ใน repository
+# รหัสลับ 2 ค่า คือ REPO_TOKEN และ EDITOR_EMAILS ผู้ดูแลใส่เองในหน้า Cloudflare
+# (Worker > Settings > Variables and Secrets) โดยเลือกชนิด "Secret" เท่านั้น
+# ห้ามใส่รหัสลับในไฟล์นี้หรือที่ใดใน repository
+#
+# Everything in [vars] is PUBLIC. REPO_TOKEN and EDITOR_EMAILS are set in the dashboard as type
+# "Secret": `wrangler deploy` keeps secrets, but replaces dashboard variables of type "Text".
+# Deployed by .github/workflows/deploy-content-admin.yml with wrangler 4.158.0 and
+# `--config wrangler.toml` (both pinned there).
+#
+# The deploy job refuses this file, and package.json, unless their SHA-256 equals the pin in that
+# workflow: anyone who can push content-admin/ (such as the Worker's REPO_TOKEN) could otherwise
+# rename the Worker, add routes or a build command, and run it next to the Cloudflare token.
+# After ANY change here, update the pin in the same commit:
+#   shasum -a 256 content-admin/wrangler.toml content-admin/package.json
+# test/deploy-workflow.test.mjs fails (and so the deploy stops) until the pins match.
+# =====================================================================
+name = "kammathan-content-admin"
+main = "src/index.js"
+
+# wrangler 4.158.0 bundles workerd 1.20261104.1, which supports dates up to 2026-11-04.
+# 2026-04-01 is after cache_option_enabled (2024-11-11, needed for fetch's cache: 'no-store'),
+# rpc (2024-04-03, Durable Object RPC) and strip_authorization_on_cross_origin_redirect
+# (2025-09-01), and before nodejs_compat became a default (2026-08-04), which this Worker does
+# not want. backend/worker/wrangler.toml uses the same date with the same wrangler.
+compatibility_date = "2026-04-01"
+
+# No *.workers.dev address and no preview URLs: the only way in is the custom domain below,
+# which Cloudflare Access protects. (The Worker also verifies the Access token itself.)
+workers_dev = false
+preview_urls = false
+
+# Custom Domain: wrangler deploy creates the DNS record and the certificate for it.
+# Do not add a DNS record for "admin" by hand. In CI (no terminal) wrangler asks Cloudflare to
+# override an existing DNS record or origin for this hostname, so nothing else may use it.
+routes = [
+  { pattern = "admin.kammathanclub.com", custom_domain = true }
+]
+
+# Editor UI (public/). run_worker_first: every request, page or API, goes through the Worker,
+# which checks configuration and the Access token first and adds the security headers.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+# Keep the Worker's own console logs (errors, logged without request bodies or emails).
+[observability]
+enabled = true
+
+# No automatic per-request logs: they would record request headers, which carry the editor's
+# email and Access token (Cf-Access-Authenticated-User-Email, Cf-Access-Jwt-Assertion).
+[observability.logs]
+invocation_logs = false
+
+# Private audit log (who did what, kept 365 days) and the write rate limit.
+[[durable_objects.bindings]]
+name = "AUDIT"
+class_name = "AuditLog"
+
+# The Workers Free plan allows SQLite-backed Durable Objects only.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["AuditLog"]
+
+[vars]
+GITHUB_OWNER = "TamApisak"
+GITHUB_REPO = "buddhist-dhamma"
+GITHUB_BRANCH = "main"
+SITE_URL = "https://kammathanclub.com"
+# The next two come from the Zero Trust setup (SETUP-TH.md, steps 1-4). While either is empty,
+# every request gets 503 not_configured (fail closed).
+ACCESS_TEAM_DOMAIN = "kammathanclub.cloudflareaccess.com"   # "<team name>.cloudflareaccess.com", without https://
+ACCESS_AUD = "a4f80de50f04d5e0ed8641ab72b03d4b9a1c1f15d76fc2f9c1cca39dfc1e4be3"   # the Access application's "Application Audience (AUD) Tag"

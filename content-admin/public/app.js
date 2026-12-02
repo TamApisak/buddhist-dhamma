@@ -1,0 +1,2551 @@
+/*
+ * ระบบผู้ดูแลเนื้อหา — the editor UI of the content admin (DESIGN.md §13).
+ *
+ * Editors keep teacher biographies (content/teachers.js) and academic articles (content/academic.js)
+ * up to date. Every save goes to the Worker's /api (DESIGN.md §6), which commits to GitHub; the public
+ * site redeploys in about 1–2 minutes.
+ *
+ * Plain ES2022 module: no build step, no dependencies. Two small modules beside it:
+ *   rules.js      the Worker's text normalization (cleanLine, cleanText), its link, secret and
+ *                 reserved-id rules, and the bio HTML it stores (textToParagraphs, checked by
+ *                 paragraphsSecretProblem), shared with the Worker (src/validate.js)
+ *   form-diff.js  comparing form values: which fields the editor changed (for the box after
+ *                 "โหลดข้อมูลล่าสุด"), and which bio or teaching text the Worker keeps as it is
+ *                 stored (sameParagraphs)
+ * Sections:
+ *   1. Constants: server messages, field definitions (the labels of §13.1), limits
+ *   2. Small helpers: DOM building, icons, text, dates and links
+ *   3. Feedback: announcements, toasts, the confirm dialog, the session banner
+ *   4. API client
+ *   5. State, data cache and routing (hash routes and the unsaved-change guard)
+ *   6. Screens: lists, history, not found, errors
+ *   7. The edit form (FormView): fields, repeatable rows, checks, save, delete, conflicts
+ *   8. Photos (PhotoPanel): resize in the browser, preview, upload, delete
+ *   9. Start-up
+ *
+ * Rules kept throughout:
+ *   - data from the API is written only with textContent and attributes, never innerHTML;
+ *   - no inline styles or scripts (the CSP allows neither), no third-party requests;
+ *   - links built from data must be http(s), commit links must point to github.com;
+ *   - every write sends X-Content-Admin: 1 and Content-Type: application/json with same-origin
+ *     credentials; every request sends X-Requested-With so Cloudflare Access answers an expired
+ *     session with 401 instead of a redirect to its login page.
+ */
+
+import { cleanLine, cleanText, paragraphsSecretProblem, reservedIdProblem, secretProblem, urlProblem } from './rules.js';
+import { displayText, editorChanges, isObject, mergeTyped, paragraphsOf, previousRows, sameParagraphs } from './form-diff.js';
+
+/* ======================================================================== 1. constants */
+
+const READ_TIMEOUT_MS = 30000;
+const WRITE_TIMEOUT_MS = 90000; // a commit can take a few GitHub round trips and retries
+const RETRY_PAUSE_MS = 1500; // before sending a save again whose answer was lost
+const LIST_MAX_AGE_MS = 60000; // a list is fetched again after a minute
+const TOAST_MS = 7000;
+
+const PHOTO_MAX_SIDE = 800;
+const PHOTO_QUALITIES = [0.85, 0.75, 0.65, 0.55];
+const PHOTO_MAX_BYTES = 512000; // 500 KB, the server's cap after decoding (DESIGN.md §11)
+const PHOTO_MAX_INPUT_BYTES = 40 * 1024 * 1024;
+const PHOTO_NOTE_MAX = 300;
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+/** The server's Thai messages (DESIGN.md §6), used when a response carries none. */
+const MESSAGES = Object.freeze({
+  not_configured: 'ระบบยังตั้งค่าไม่ครบ กรุณาแจ้งผู้ดูแลระบบ',
+  unauthenticated: 'กรุณาเข้าสู่ระบบใหม่',
+  not_editor: 'บัญชีอีเมลนี้ยังไม่มีสิทธิ์แก้ไขเนื้อหา',
+  csrf: 'คำขอไม่ถูกต้อง กรุณาโหลดหน้าใหม่แล้วลองอีกครั้ง',
+  too_large: 'ข้อมูลใหญ่เกินกำหนด',
+  rate_limited: 'บันทึกครบ 60 ครั้งในหนึ่งชั่วโมงแล้ว กรุณารอไม่เกิน 1 ชั่วโมงแล้วลองใหม่',
+  invalid: 'ข้อมูลบางช่องไม่ถูกต้อง',
+  exists: 'มีรายการรหัสนี้อยู่แล้ว',
+  gone: 'รายการนี้ถูกลบไปแล้ว',
+  conflict: 'มีผู้แก้ไขรายการนี้ก่อนคุณ กรุณาโหลดข้อมูลล่าสุด',
+  format: 'ไฟล์เนื้อหาถูกแก้ด้วยมือในรูปแบบที่ระบบอ่านไม่ได้ กรุณาแจ้งผู้ดูแลระบบ',
+  github_auth: 'ระบบบันทึกไม่ได้ เพราะสิทธิ์เข้าถึง GitHub ไม่ถูกต้องหรือหมดอายุ กรุณาแจ้งผู้ดูแลระบบ',
+  github_unavailable: 'GitHub ไม่ตอบสนอง กรุณาลองใหม่อีกครั้ง',
+  busy: 'มีการบันทึกพร้อมกันหลายรายการ ยังไม่ได้บันทึก กรุณากดบันทึกอีกครั้ง',
+  not_found: 'ไม่พบสิ่งที่ขอ',
+  internal: 'เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง',
+  // Not from the server: the request got no answer (offline, a dropped connection, a timeout).
+  network: 'เชื่อมต่อไม่ได้ กรุณาตรวจการเชื่อมต่ออินเทอร์เน็ตแล้วลองอีกครั้ง',
+});
+
+/** Codes for an error response without a JSON body (for example a proxy page). */
+const STATUS_CODES = Object.freeze({ 400: 'invalid', 404: 'not_found', 409: 'conflict', 413: 'too_large', 429: 'rate_limited' });
+
+const SAVED_MESSAGE = 'บันทึกแล้ว เว็บไซต์จะอัปเดตภายในราว 2 นาที';
+const UNCHANGED_MESSAGE = 'ไม่มีการเปลี่ยนแปลง ข้อมูลบนเว็บไซต์ยังเหมือนเดิม';
+const DELETED_MESSAGE = 'ลบแล้ว เว็บไซต์จะอัปเดตภายในราว 2 นาที';
+const BUSY_MESSAGE = 'กำลังบันทึก กรุณารอสักครู่';
+const PUBLISH_NOTE = 'เมื่อกดบันทึก ข้อมูลจะเผยแพร่เลยโดยไม่มีขั้นตรวจ หน้าเว็บจะเปลี่ยนภายในราว 2 นาที';
+// A write whose answer was lost twice: it may or may not have been saved.
+const UNKNOWN_TITLE = 'ยังไม่ทราบว่าบันทึกสำเร็จหรือไม่';
+const UNKNOWN_TEXT = 'การเชื่อมต่อขาดหายระหว่างบันทึก ข้อความที่พิมพ์ไว้ยังอยู่ในหน้านี้ ตรวจการเชื่อมต่ออินเทอร์เน็ตแล้วลองอีกครั้ง ถ้าครั้งก่อนบันทึกสำเร็จแล้ว ระบบจะไม่บันทึกซ้ำ';
+// Shown when the stored HTML has a tag other than a plain <p> (italics, a link, a line break, a <p>
+// with a class or style…): an edit of the field stores plain paragraphs, without that formatting
+// (bioHasMarkup, DESIGN.md §13).
+const MARKUP_NOTE = 'ข้อความเดิมมีการจัดรูปแบบ เช่น ตัวเอียงหรือลิงก์ ถ้าแก้ช่องนี้ การจัดรูปแบบเหล่านั้นจะหายไป';
+const PARAGRAPH_HINT = 'เว้นบรรทัดว่างระหว่างย่อหน้า';
+const LOAD_LATEST = 'โหลดข้อมูลล่าสุด';
+const LOADED_LATEST = 'โหลดข้อมูลล่าสุดแล้ว';
+
+const fmtNum = (n) => Number(n).toLocaleString('en-US'); // 20,000 (Arabic digits, like the server)
+
+/** Field messages, worded like the server's validator (src/validate.js) so both read the same. */
+const V = Object.freeze({
+  tooLong: (n) => `ยาวเกินไป ใส่ได้ไม่เกิน ${fmtNum(n)} ตัวอักษร`,
+  tooMany: (n) => `ใส่ได้ไม่เกิน ${fmtNum(n)} รายการ`,
+  paragraph: (n) => `มีย่อหน้าที่ยาวเกิน ${fmtNum(n)} ตัวอักษร กรุณาแบ่งเป็นย่อหน้าที่สั้นลง`,
+  id: (max) => `ใช้ได้เฉพาะ a–z ตัวเลข และขีดกลาง ยาว 3–${max} ตัวอักษร`,
+  compiledNeedsBio: 'กรุณากรอกชีวประวัติ หรือเปลี่ยนสถานะเป็น “รอประวัติ”',
+  published: 'วันที่ไม่ถูกต้อง กรุณาใส่แบบ ปี ค.ศ.-เดือน-วัน เช่น 2026-06-27 (ปี 1900–2100)',
+  publishedBuddhistYear: 'ปีนี้น่าจะเป็นปี พ.ศ. กรุณาใช้ปี ค.ศ. (ลบ 543) เช่น พ.ศ. 2569 คือ ค.ศ. 2026',
+  rights: 'กรุณาติ๊กยืนยันว่าชมรมมีสิทธิ์ใช้รูปนี้',
+  noPhoto: 'กรุณาเลือกรูปก่อน',
+});
+
+/*
+ * Field types:
+ *   id          the entry id, typed once when creating (shown read-only afterwards)
+ *   line        one line of text
+ *   longline    one paragraph of text in a growing box (the server joins line breaks with spaces)
+ *   paragraphs  several paragraphs separated by blank lines (bioText, teachingText)
+ *   url         an https link
+ *   int         a whole number, or empty
+ *   date        YYYY-MM-DD, or empty
+ *   radio       one of `options`
+ *   list        repeatable rows of one text each (`item` is line or longline)
+ *   pairs       repeatable rows of several texts each (`sub`)
+ */
+const TEACHER_FIELDS = {
+  id: { type: 'id', max: 60, label: 'รหัสหน้า (ภาษาอังกฤษ)', hint: 'ใช้ในลิงก์ เช่น luangpu-thet ใช้ a–z ตัวเลข และขีดกลาง ตั้งแล้วเปลี่ยนไม่ได้' },
+  name: { type: 'line', max: 120, label: 'ชื่อที่ใช้แสดง', requiredMsg: 'กรุณากรอกชื่อ' },
+  fullName: { type: 'longline', max: 300, label: 'ชื่อเต็มหรือสมณศักดิ์' },
+  role: { type: 'longline', max: 200, label: 'บทบาท (แสดงเหนือชื่อ)' },
+  born: { type: 'line', max: 120, label: 'เกิด' },
+  bornPlace: { type: 'longline', max: 300, label: 'ภูมิลำเนา' },
+  ordained: { type: 'longline', max: 400, label: 'อุปสมบท' },
+  died: { type: 'longline', max: 300, label: 'มรณภาพ' },
+  age: { type: 'line', max: 120, label: 'อายุและพรรษา' },
+  temple: { type: 'longline', max: 300, label: 'วัด' },
+  summary: { type: 'longline', max: 600, rows: 3, label: 'สรุปสั้น ๆ' },
+  status: {
+    type: 'radio',
+    label: 'สถานะ',
+    requiredMsg: 'กรุณาเลือกสถานะ',
+    defaultNew: 'pending',
+    options: [
+      { value: 'compiled', title: 'มีประวัติแล้ว:', desc: 'แสดงหน้าประวัติเต็ม' },
+      { value: 'pending', title: 'รอประวัติ:', desc: 'แสดงเฉพาะชื่อและวัด' },
+    ],
+  },
+  bioText: { type: 'paragraphs', max: 20000, paraMax: 4000, rows: 8, label: 'ชีวประวัติโดยย่อ', hint: PARAGRAPH_HINT, markupKey: 'bioHasMarkup' },
+  teachingText: { type: 'paragraphs', max: 20000, paraMax: 4000, rows: 6, label: 'แนวทางคำสอน', hint: PARAGRAPH_HINT, markupKey: 'teachingHasMarkup' },
+  works: {
+    type: 'list', item: 'longline', itemMax: 400, maxItems: 30,
+    label: 'คำสอนที่บันทึกไว้เป็นลายลักษณ์อักษร', itemName: 'รายการ', addLabel: 'เพิ่มรายการ',
+  },
+  disciples: {
+    type: 'list', item: 'line', itemMax: 120, maxItems: 80,
+    label: 'ศิษย์สำคัญ', itemName: 'ชื่อศิษย์', addLabel: 'เพิ่มชื่อศิษย์',
+  },
+  sources: {
+    type: 'pairs', maxItems: 30,
+    label: 'แหล่งอ้างอิง', hint: 'ชื่อแหล่งอ้างอิง และลิงก์ (https) ถ้ามี', itemName: 'แหล่งอ้างอิง', addLabel: 'เพิ่มแหล่งอ้างอิง',
+    sub: [
+      { key: 'title', type: 'longline', max: 300, label: 'ชื่อแหล่งอ้างอิง', requiredMsg: 'กรุณากรอกชื่อแหล่งอ้างอิง' },
+      // A printed book may have no link; the site then shows the title alone.
+      { key: 'url', type: 'url', label: 'ลิงก์ (https) ถ้ามี' },
+    ],
+  },
+};
+
+const ACADEMIC_FIELDS = {
+  id: { type: 'id', max: 80, label: 'รหัสบทความ (ภาษาอังกฤษ)', hint: 'เช่น jmcr-9-3-836' },
+  type: { type: 'line', max: 60, label: 'ประเภท', defaultNew: 'บทความวิชาการ', hint: 'ถ้าเว้นว่าง ระบบจะใช้ “บทความวิชาการ”' },
+  title: { type: 'longline', max: 500, label: 'ชื่อบทความ (ภาษาไทย)', requiredMsg: 'กรุณากรอกชื่อบทความ' },
+  titleEn: { type: 'longline', max: 500, label: 'ชื่อบทความ (ภาษาอังกฤษ)', lang: 'en' },
+  authors: {
+    type: 'pairs', maxItems: 30, minItems: 1, minMsg: 'กรุณาใส่ผู้แต่งอย่างน้อย 1 คน',
+    label: 'ผู้แต่ง', hint: 'ชื่อ + สังกัด', itemName: 'ผู้แต่ง', addLabel: 'เพิ่มผู้แต่ง',
+    sub: [
+      { key: 'name', type: 'line', max: 150, label: 'ชื่อผู้แต่ง', requiredMsg: 'กรุณากรอกชื่อผู้แต่ง' },
+      { key: 'affiliation', type: 'longline', max: 300, label: 'สังกัด' },
+    ],
+  },
+  journal: { type: 'line', max: 200, label: 'ชื่อวารสาร', requiredMsg: 'กรุณากรอกชื่อวารสาร' },
+  volume: { type: 'int', max: 9999, label: 'ปีที่', msg: 'กรุณาใส่ตัวเลข 1–9999 หรือเว้นว่างไว้' },
+  issue: { type: 'int', max: 999, label: 'ฉบับที่', msg: 'กรุณาใส่ตัวเลข 1–999 หรือเว้นว่างไว้' },
+  pages: { type: 'line', max: 40, label: 'เลขหน้า' },
+  issueMonths: { type: 'line', max: 100, label: 'ช่วงเดือนของฉบับ' },
+  // Required: the site's citation reads "(year)", which would show "()" without a date.
+  published: { type: 'date', label: 'วันที่เผยแพร่', requiredMsg: 'กรุณาใส่วันที่เผยแพร่' },
+  issn: { type: 'line', max: 60, label: 'ISSN', lang: 'en' },
+  keywords: {
+    type: 'list', item: 'line', itemMax: 100, maxItems: 20,
+    label: 'คำสำคัญ', itemName: 'คำสำคัญ', addLabel: 'เพิ่มคำสำคัญ',
+  },
+  summary: {
+    type: 'longline', max: 3000, rows: 6, label: 'สาระสำคัญโดยสรุป',
+    hint: 'สรุปด้วยถ้อยคำของชมรมเอง อย่าคัดลอกบทคัดย่อของวารสาร', hint2: 'ข้อความทั้งหมดจะแสดงเป็นย่อหน้าเดียว',
+  },
+  url: { type: 'url', label: 'ลิงก์หน้าบทความ' },
+  pdf: { type: 'url', label: 'ลิงก์หน้าเปิดอ่าน PDF บนเว็บไซต์ของวารสาร' },
+  rights: { type: 'longline', max: 300, label: 'ข้อความลิขสิทธิ์' },
+};
+
+/** Everything that differs between the two kinds of content. */
+const KINDS = {
+  teachers: {
+    title: 'ครูบาอาจารย์',
+    intro: 'ประวัติที่แสดงในหน้าครูบาอาจารย์ของเว็บไซต์ เรียงตามลำดับบนหน้าเว็บ',
+    addLabel: 'เพิ่มครูบาอาจารย์',
+    newTitle: 'เพิ่มครูบาอาจารย์',
+    editEyebrow: 'แก้ไขประวัติครูบาอาจารย์',
+    backLabel: 'กลับไปรายการครูบาอาจารย์',
+    emptyText: 'ยังไม่มีรายการ กด “เพิ่มครูบาอาจารย์” เพื่อเริ่ม',
+    deleteText: 'ลบประวัตินี้ออกจากเว็บไซต์ทั้งรายการ รวมทั้งรูป (ถ้ามี)',
+    deleteConfirm: 'ประวัติและรูปของรายการนี้จะหายจากเว็บไซต์ภายในราว 2 นาที ถ้าลบผิด ต้องให้ผู้ดูแลระบบช่วยกู้คืน',
+    fields: TEACHER_FIELDS,
+    sections: [
+      { title: 'ข้อมูลหลัก', fields: ['id', 'name', 'fullName', 'role', 'status', 'summary'] },
+      { title: 'ข้อมูลโดยสังเขป', fields: ['born', 'bornPlace', 'ordained', 'died', 'age', 'temple'] },
+      { title: 'ชีวประวัติและแนวทางคำสอน', fields: ['bioText', 'teachingText'] },
+      { title: 'คำสอน ศิษย์ และแหล่งอ้างอิง', fields: ['works', 'disciples', 'sources'] },
+    ],
+    // TeacherInput without id (DESIGN.md §6); `image` and `featured` are not inputs.
+    inputKeys: ['name', 'fullName', 'role', 'born', 'bornPlace', 'ordained', 'died', 'age', 'temple',
+      'summary', 'status', 'bioText', 'teachingText', 'works', 'disciples', 'sources'],
+    nameOf: (item) => (item && (item.name || item.id)) || '',
+  },
+  academic: {
+    title: 'บทความวิชาการ',
+    intro: 'บทความที่แสดงในหน้าบทความวิชาการของเว็บไซต์ บทความใหม่จะอยู่บนสุด',
+    addLabel: 'เพิ่มบทความ',
+    newTitle: 'เพิ่มบทความ',
+    editEyebrow: 'แก้ไขบทความวิชาการ',
+    backLabel: 'กลับไปรายการบทความวิชาการ',
+    emptyText: 'ยังไม่มีบทความ กด “เพิ่มบทความ” เพื่อเริ่ม',
+    deleteText: 'ลบบทความนี้ออกจากเว็บไซต์',
+    deleteConfirm: 'บทความนี้จะหายจากเว็บไซต์ภายในราว 2 นาที ถ้าลบผิด ต้องให้ผู้ดูแลระบบช่วยกู้คืน',
+    fields: ACADEMIC_FIELDS,
+    sections: [
+      { title: 'ข้อมูลบทความ', fields: ['id', 'type', 'title', 'titleEn', 'authors'] },
+      { title: 'ข้อมูลการตีพิมพ์', fields: ['journal', ['volume', 'issue', 'pages'], 'issueMonths', 'published', 'issn'] },
+      { title: 'คำสำคัญและสาระสำคัญ', fields: ['keywords', 'summary'] },
+      { title: 'ลิงก์และลิขสิทธิ์', fields: ['url', 'pdf', 'rights'] },
+    ],
+    inputKeys: ['type', 'title', 'titleEn', 'authors', 'journal', 'volume', 'issue', 'issueMonths',
+      'pages', 'published', 'issn', 'keywords', 'summary', 'url', 'pdf', 'rights'],
+    nameOf: (item) => (item && (item.title || item.id)) || '',
+  },
+};
+
+/** History rows (the server's commit subjects, DESIGN.md §10). */
+const ACTION_LABELS = {
+  teachers: {
+    create: 'เพิ่มประวัติครูบาอาจารย์',
+    update: 'แก้ไขประวัติครูบาอาจารย์',
+    delete: 'ลบประวัติครูบาอาจารย์',
+    photo: 'เปลี่ยนรูปครูบาอาจารย์',
+    'photo-delete': 'ลบรูปครูบาอาจารย์',
+  },
+  academic: {
+    create: 'เพิ่มบทความวิชาการ',
+    update: 'แก้ไขบทความวิชาการ',
+    delete: 'ลบบทความวิชาการ',
+  },
+};
+
+const ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/* ======================================================================== 2. helpers */
+
+const $ = (selector, root = document) => root.querySelector(selector);
+
+let uidCounter = 0;
+/** A unique element id. */
+const uid = (prefix) => `${prefix}-${++uidCounter}`;
+
+/**
+ * Builds an element. `attrs` are attributes, except: class, text (textContent), on ({ event: fn }),
+ * and the properties value, checked, hidden and disabled. There is deliberately no way to set
+ * innerHTML, style or on* attributes.
+ */
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  if (attrs) {
+    for (const [key, value] of Object.entries(attrs)) {
+      if (value === undefined || value === null || value === false) continue;
+      if (key === 'on') {
+        for (const [type, fn] of Object.entries(value)) node.addEventListener(type, fn);
+      } else if (key === 'class') {
+        node.className = value;
+      } else if (key === 'text') {
+        node.textContent = value;
+      } else if (key === 'value' || key === 'checked' || key === 'hidden' || key === 'disabled') {
+        node[key] = value;
+      } else if (key === 'style' || key === 'innerHTML' || /^on/i.test(key)) {
+        throw new Error(`el(): ${key} is not allowed`);
+      } else {
+        node.setAttribute(key, value === true ? '' : String(value));
+      }
+    }
+  }
+  for (const child of children.flat(Infinity)) {
+    if (child === null || child === undefined || child === false || child === '') continue;
+    node.append(child instanceof Node ? child : String(child));
+  }
+  return node;
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const ICONS = {
+  plus: 'M12 5v14M5 12h14',
+  edit: 'M4 20l1.2-4.6L15.8 4.8a2.1 2.1 0 0 1 3 3L8.2 18.4 4 20zM13.8 6.8l3 3',
+  external: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
+  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+  back: 'M15 18l-6-6 6-6',
+  close: 'M6 6l12 12M18 6L6 18',
+  alert: 'M12 8v5M12 16.5v.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
+  info: 'M12 11v6M12 7.5v.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
+  image: 'M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9.5h.01',
+  upload: 'M12 16V4M7 9l5-5 5 5M5 20h14',
+  refresh: 'M20.5 12a8.5 8.5 0 1 1-2.5-6M20.5 4v6h-6',
+};
+
+/** A decorative stroke icon. */
+function icon(name) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'ico');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+/** The club's lotus mark, used where a teacher has no photo. */
+function lotus() {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 48 48');
+  svg.setAttribute('class', 'lotus');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  for (const d of [
+    'M24 10c4 4.6 6 9.4 6 14s-2.4 8.4-6 11c-3.6-2.6-6-6.4-6-11s2-9.4 6-14z',
+    'M22.6 35.2C16.4 34.8 11.4 31 9.6 24.2c5.2-.2 9.4 2.1 12 6zM25.4 35.2c6.2-.4 11.2-4.2 13-11-5.2-.2-9.4 2.1-12 6z',
+    'M13 37.5h22v2H13z',
+  ]) {
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+/** A link that opens in a new tab, with the new-tab hint for screen readers. */
+function externalLink(href, text, className) {
+  return el('a', { class: className, href, target: '_blank', rel: 'noopener noreferrer' },
+    el('span', { text }), icon('external'), el('span', { class: 'visually-hidden', text: ' (เปิดในแท็บใหม่)' }));
+}
+
+/** The URL when it is a valid http(s) URL, else null. */
+function safeHttpUrl(value) {
+  if (typeof value !== 'string' || !value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Thai digits ๐–๙ become 0–9 (editors may type either in the number fields). */
+const arabicDigits = (s) => String(s ?? '').replace(/[๐-๙]/g, (d) => String(d.charCodeAt(0) - 0x0e50));
+
+/** True for a real calendar date YYYY-MM-DD from 1900 to 2100. */
+function isRealDate(value) {
+  const m = ISO_DATE.exec(value);
+  if (!m) return false;
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1) return false;
+  return day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function dateProblem(value) {
+  const m = ISO_DATE.exec(value);
+  if (m && Number(m[1]) > 2100 && isRealDate(`${Number(m[1]) - 543}-${m[2]}-${m[3]}`)) return V.publishedBuddhistYear;
+  return isRealDate(value) ? null : V.published;
+}
+
+// Thai dates (Buddhist era is the th-TH default); times are shown in Thailand's time zone.
+const TH_DAY = new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Bangkok' });
+const TH_TIME = new Intl.DateTimeFormat('th-TH', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Bangkok' });
+const TH_DATE_LONG = new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const TH_DATE_SHORT = new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+function thaiDateTime(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso ?? '');
+  return `${TH_DAY.format(d)} เวลา ${TH_TIME.format(d)} น.`;
+}
+
+/** A YYYY-MM-DD date in Thai, or '' when it is not a real date. */
+function thaiDate(value, long = false) {
+  if (!isRealDate(value)) return '';
+  const d = new Date(`${value}T00:00:00Z`);
+  return (long ? TH_DATE_LONG : TH_DATE_SHORT).format(d);
+}
+
+/** The public page of an entry (DESIGN.md §13 "After a save"). */
+function publicPageUrl(kind, item) {
+  if (!state.siteUrl || !item || typeof item.id !== 'string') return null;
+  const id = encodeURIComponent(item.id);
+  if (kind === 'teachers') {
+    return item.status === 'compiled' && item.bioText ? `${state.siteUrl}/teacher.html?id=${id}` : `${state.siteUrl}/teachers.html`;
+  }
+  return `${state.siteUrl}/academic.html#${id}`;
+}
+
+function publicListUrl(kind) {
+  return state.siteUrl ? `${state.siteUrl}/${kind === 'teachers' ? 'teachers' : 'academic'}.html` : null;
+}
+
+const supportsFieldSizing = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('field-sizing', 'content');
+
+/**
+ * Grows a textarea with its text, for browsers without `field-sizing: content`. It changes the
+ * rows attribute (never an inline style, which the CSP forbids).
+ */
+function autoGrow(textarea) {
+  if (supportsFieldSizing || !textarea.isConnected) return;
+  const minRows = Number(textarea.dataset.rows) || 2;
+  const scrollY = window.scrollY;
+  textarea.rows = minRows;
+  const cs = getComputedStyle(textarea);
+  const lineHeight = parseFloat(cs.lineHeight);
+  const padding = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+  if (lineHeight > 0) {
+    const needed = Math.ceil((textarea.scrollHeight - padding) / lineHeight);
+    if (needed > minRows) textarea.rows = needed;
+  }
+  if (window.scrollY !== scrollY) window.scrollTo(window.scrollX, scrollY);
+}
+
+if (!supportsFieldSizing) {
+  let resizeTimer = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => document.querySelectorAll('textarea').forEach(autoGrow), 150);
+  });
+}
+
+/* ======================================================================== 3. feedback */
+
+/** Reads a message to screen readers (the two live regions of index.html). */
+function announce(text, assertive = false) {
+  const region = $(assertive ? '#sr-alert' : '#sr-status');
+  region.textContent = '';
+  setTimeout(() => { region.textContent = text; }, 80);
+}
+
+/**
+ * A toast at the bottom of the screen, above the save bar when a form is open (CSS), announced
+ * politely. One at a time: a new one replaces the old. It stays 7 seconds, longer while the
+ * pointer or focus is on it, has a close button, and goes away as soon as the editor works in a
+ * field, so it never sits over what is being typed. `href` adds a link (opens in a new tab).
+ */
+function toast(message, { kind = 'success', href = null, linkText = 'ดูหน้าบนเว็บไซต์' } = {}) {
+  const box = $('#toasts');
+  for (const old of [...box.children]) old.remove();
+  const link = safeHttpUrl(href);
+  const close = el('button', { type: 'button', class: 'toast-close', 'aria-label': 'ปิดข้อความแจ้งเตือน' }, icon('close'));
+  const node = el('div', { class: `toast toast-${kind}` },
+    icon(kind === 'success' ? 'check' : 'info'),
+    el('div', { class: 'toast-body' },
+      el('p', { class: 'toast-msg', text: message }),
+      link ? externalLink(link, linkText, 'toast-link') : null),
+    close);
+  node.dataset.msg = message;
+  let timer = 0;
+  let hovering = false;
+  const remove = () => {
+    clearTimeout(timer);
+    if (!node.isConnected) return;
+    const hadFocus = node.contains(document.activeElement);
+    node.remove();
+    if (hadFocus) focusHeading({ scroll: false });
+  };
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => (hovering || node.contains(document.activeElement) ? arm() : remove()), TOAST_MS);
+  };
+  close.addEventListener('click', remove);
+  node.addEventListener('mouseenter', () => { hovering = true; });
+  node.addEventListener('mouseleave', () => { hovering = false; });
+  box.append(node);
+  arm();
+}
+
+function clearToasts() {
+  $('#toasts').replaceChildren();
+}
+
+/** Removes the toast when the editor starts working in a field (installed once, in boot()). */
+function dismissToastOnFieldFocus(event) {
+  const target = event.target;
+  if (!(target instanceof Element) || !target.matches('input, textarea, select')) return;
+  if (target.closest('#toasts, #dialog')) return;
+  clearToasts();
+}
+
+// The open question of the confirm dialog: its resolver, and where focus goes back afterwards.
+const dialogState = { resolve: null, returnFocus: null };
+
+/**
+ * Asks a yes/no question in the page's <dialog>. Resolves true for the OK button; Escape and the
+ * cancel button resolve false. Focus starts on `focus` ('cancel' by default, the safe choice) and
+ * returns to where it was. A new question answers an open one with "no".
+ */
+function confirmDialog({ title, message, okLabel = 'ตกลง', cancelLabel = 'ยกเลิก', danger = false, focus = 'cancel' }) {
+  const dialog = $('#dialog');
+  if (dialogState.resolve) settleDialog(false, { keepOpen: true });
+  else dialogState.returnFocus = document.activeElement;
+  $('#dialog-title').textContent = title;
+  $('#dialog-msg').textContent = message;
+  const ok = $('#dialog-ok');
+  const cancel = $('#dialog-cancel');
+  ok.textContent = okLabel;
+  cancel.textContent = cancelLabel;
+  ok.className = `btn ${danger ? 'btn-danger' : 'btn-primary'}`;
+  return new Promise((resolve) => {
+    dialogState.resolve = resolve;
+    if (!dialog.open) dialog.showModal();
+    (focus === 'ok' ? ok : cancel).focus();
+  });
+}
+
+/** Answers the open question; closes the dialog unless another question replaces it. */
+function settleDialog(answer, { keepOpen = false } = {}) {
+  const { resolve } = dialogState;
+  dialogState.resolve = null;
+  if (!keepOpen) {
+    const dialog = $('#dialog');
+    if (dialog.open) dialog.close();
+    const back = dialogState.returnFocus;
+    dialogState.returnFocus = null;
+    if (back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
+  }
+  if (resolve) resolve(answer);
+}
+
+function confirmLeave() {
+  return confirmDialog({
+    title: 'ยังไม่ได้บันทึก',
+    message: 'ข้อความที่แก้ไว้ในหน้านี้ยังไม่ได้บันทึก ถ้าออกตอนนี้ ข้อความจะหายไป',
+    okLabel: 'ออกโดยไม่บันทึก',
+    cancelLabel: 'อยู่ต่อ',
+    danger: true,
+  });
+}
+
+/** The "กรุณาเข้าสู่ระบบใหม่" banner (a 401, or Access redirecting to its login page). */
+function showSessionBanner() {
+  const banner = $('#session-banner');
+  if (!banner.hidden) return;
+  banner.hidden = false;
+  document.body.classList.add('has-session-banner');
+  announce('กรุณาเข้าสู่ระบบใหม่ หมดเวลาเข้าสู่ระบบแล้ว', true);
+  $('#session-reload').focus({ preventScroll: true });
+}
+
+/** Any later answer from the server shows the login is valid again: the banner goes. */
+function hideSessionBanner() {
+  const banner = $('#session-banner');
+  if (banner.hidden) return;
+  banner.hidden = true;
+  document.body.classList.remove('has-session-banner');
+}
+
+/** Reloads on purpose: the editor was told to copy unsaved text first, so no second warning. */
+function reloadPage() {
+  state.allowUnload = true;
+  window.location.reload();
+}
+
+/**
+ * Leaves the page (a reload, or the logout link) after asking first when the form has unsaved
+ * text: once the page goes, the text is gone, and iPhones never show the browser's own warning.
+ */
+async function leavePage(go) {
+  if (blockedByWrite()) return;
+  if (state.form && state.form.isDirty()) {
+    const leave = await confirmDialog({
+      title: 'ยังไม่ได้บันทึก',
+      message: 'ข้อความที่แก้ไว้ในหน้านี้ยังไม่ได้บันทึก ถ้าต้องการเก็บไว้ ให้กด “อยู่ต่อ” แล้วคัดลอกข้อความก่อน ถ้าออกตอนนี้ ข้อความจะหายไป',
+      okLabel: 'ออกโดยไม่บันทึก',
+      cancelLabel: 'อยู่ต่อ',
+      danger: true,
+    });
+    if (!leave) return;
+  }
+  state.allowUnload = true;
+  go();
+}
+
+const reloadWithGuard = () => leavePage(() => window.location.reload());
+
+/** The browser tab and window title follow the screen's heading. */
+function syncTitle() {
+  const heading = $('#main h1');
+  const text = heading ? heading.textContent.replace(/\s+/g, ' ').trim() : '';
+  document.title = text ? `${text} · ระบบผู้ดูแลเนื้อหา` : 'ระบบผู้ดูแลเนื้อหา · ชมรมญาติธรรม พุทธธรรมกรรมฐาน';
+}
+
+/** Moves focus to the screen's heading (DESIGN.md §13: focus follows screen changes). */
+function focusHeading({ scroll = true } = {}) {
+  const heading = $('#main h1');
+  if (!heading) return;
+  if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+  if (scroll) window.scrollTo(0, 0);
+  heading.focus({ preventScroll: true });
+}
+
+/** An error box with the server's message in full, plus a way forward where there is one. */
+function errorAlert(err, { level = 2 } = {}) {
+  const actions = [];
+  if (err.code === 'csrf') {
+    // Asks first when the form has unsaved text (the reload would drop it).
+    actions.push(el('button', { type: 'button', class: 'btn btn-ghost btn-sm', on: { click: reloadWithGuard } }, icon('refresh'), el('span', { text: 'โหลดหน้าใหม่' })));
+  }
+  if (err.code === 'not_editor') {
+    actions.push(el('a', { class: 'btn btn-ghost btn-sm', href: '/cdn-cgi/access/logout' }, 'ออกจากระบบ'));
+  }
+  return el('div', { class: 'alert alert-error' },
+    el(`h${level}`, { class: 'alert-title' }, icon('alert'), el('span', { text: err.message })),
+    actions.length ? el('div', { class: 'alert-actions' }, actions) : null);
+}
+
+/* ======================================================================== 4. API client */
+
+class ApiError extends Error {
+  constructor(code, message, { status = 0, fields = null } = {}) {
+    super(message);
+    this.name = 'ApiError';
+    this.code = code;
+    this.status = status;
+    this.fields = fields;
+  }
+}
+
+/** Every unexpected exception becomes the generic Thai message (and is logged for maintainers). */
+function asApiError(err) {
+  if (err instanceof ApiError) return err;
+  console.error(err);
+  return new ApiError('internal', MESSAGES.internal);
+}
+
+/** The Access session is gone: show the banner; callers just stop. */
+function sessionLost() {
+  showSessionBanner();
+  return new ApiError('session', MESSAGES.unauthenticated, { status: 401 });
+}
+
+/**
+ * Calls the API. Resolves to the JSON body, or throws an ApiError:
+ * - code 'session' for 401 or a redirect (the Access login page);
+ * - code 'network' when no answer came (offline, a dropped connection, a timeout), and for a
+ *   write whose success answer (2xx) cannot be read as a JSON object. For a write this means
+ *   "result unknown": the server may have saved it (the callers check);
+ * - otherwise the server's `error` code with its Thai `message` (and `fields` for invalid).
+ */
+async function api(method, path, body) {
+  const write = method !== 'GET';
+  const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
+  if (write) {
+    headers['Content-Type'] = 'application/json';
+    headers['X-Content-Admin'] = '1';
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), write ? WRITE_TIMEOUT_MS : READ_TIMEOUT_MS);
+  let response;
+  let data = null;
+  try {
+    response = await fetch(path, {
+      method,
+      headers,
+      body: write ? JSON.stringify(body ?? {}) : undefined,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      redirect: 'manual', // a redirect means Access wants a new login; never follow it
+      signal: controller.signal,
+    });
+    if (response.type === 'opaqueredirect' || response.redirected || response.status === 401 ||
+        (response.status >= 300 && response.status < 400)) {
+      throw sessionLost();
+    }
+    if (/^application\/json\b/i.test(response.headers.get('Content-Type') || '')) {
+      try {
+        data = await response.json();
+      } catch {
+        data = null;
+      }
+    }
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    // Offline, a dropped connection or the timeout. (With redirect: 'manual' an Access login
+    // redirect is an answer, handled above, never a failure here.)
+    throw new ApiError('network', MESSAGES.network);
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (response.ok) {
+    hideSessionBanner();
+    if (isObject(data)) return data;
+    // A write the server answered with success, but whose answer could not be read (the
+    // connection dropped while it arrived, or something in between replaced it): its result is
+    // as unknown as with no answer at all, so the callers check before they say anything.
+    if (write) throw new ApiError('network', MESSAGES.network, { status: response.status });
+    throw new ApiError('internal', MESSAGES.internal, { status: response.status });
+  }
+  const code = isObject(data) && typeof data.error === 'string'
+    ? data.error
+    : STATUS_CODES[response.status] || 'internal';
+  if (code === 'unauthenticated') throw sessionLost();
+  const message = isObject(data) && typeof data.message === 'string' && data.message.trim()
+    ? data.message
+    : MESSAGES[code] || MESSAGES.internal;
+  const fields = isObject(data) && isObject(data.fields) ? data.fields : null;
+  throw new ApiError(code, message, { status: response.status, fields });
+}
+
+/* ======================================================================== 5. state and routing */
+
+const state = {
+  email: '',
+  siteUrl: '',
+  data: { teachers: null, academic: null }, // { items, at } per kind
+  loading: { teachers: null, academic: null }, // the list request in flight
+  localPhotos: new Map(), // teacher id -> { path, url }: a photo uploaded in this visit (the site lags)
+  hash: '', // the route on screen
+  form: null, // the FormView on screen, if any
+  renderSeq: 0,
+  expectHash: null, // a hash change this page made itself (no unsaved-change question)
+  guardOpen: false,
+  writing: false, // one write at a time
+  allowUnload: false,
+};
+
+/** The entries of a kind, from the cache when it is fresh. */
+function loadList(kind, { force = false } = {}) {
+  const cached = state.data[kind];
+  if (!force && cached && Date.now() - cached.at < LIST_MAX_AGE_MS) return Promise.resolve(cached.items);
+  if (!force && state.loading[kind]) return state.loading[kind];
+  const request = api('GET', `/api/${kind}`).then((res) => {
+    const items = Array.isArray(res.items) ? res.items.filter((x) => isObject(x) && typeof x.id === 'string') : [];
+    state.data[kind] = { items, at: Date.now() };
+    return items;
+  }).finally(() => {
+    if (state.loading[kind] === request) state.loading[kind] = null;
+  });
+  state.loading[kind] = request;
+  return request;
+}
+
+function findCached(kind, id) {
+  const cached = state.data[kind];
+  return cached ? cached.items.find((x) => x.id === id) || null : null;
+}
+
+/** The entry as the server has it now (a fresh list), or null when it is gone or unreachable. */
+async function freshEntry(kind, id) {
+  try {
+    return (await loadList(kind, { force: true })).find((x) => x.id === id) || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Puts a saved entry into the cache where the server puts it (a new article goes first). */
+function upsertCached(kind, item) {
+  const cached = state.data[kind];
+  if (!cached) return;
+  const i = cached.items.findIndex((x) => x.id === item.id);
+  if (i !== -1) cached.items[i] = item;
+  else if (kind === 'academic') cached.items.unshift(item);
+  else cached.items.push(item);
+}
+
+function removeCached(kind, id) {
+  const cached = state.data[kind];
+  if (cached) cached.items = cached.items.filter((x) => x.id !== id);
+}
+
+/*
+ * Routes (hash based, so the phone's back button works):
+ *   #/teachers  #/teachers/new  #/teachers/edit/<id>
+ *   #/academic  #/academic/new  #/academic/edit/<id>
+ *   #/history
+ */
+function parseRoute(hash) {
+  const path = String(hash || '').replace(/^#/, '');
+  let m = /^\/(teachers|academic)$/.exec(path);
+  if (m) return { section: m[1], view: 'list' };
+  m = /^\/(teachers|academic)\/new$/.exec(path);
+  if (m) return { section: m[1], view: 'form', id: null };
+  m = /^\/(teachers|academic)\/edit\/([a-z0-9-]{1,80})$/.exec(path);
+  if (m) return { section: m[1], view: 'form', id: m[2] };
+  if (path === '/history') return { section: 'history', view: 'history' };
+  return null;
+}
+
+function updateTabs(route) {
+  for (const tab of document.querySelectorAll('#tabs .tab')) {
+    if (tab.dataset.section === route.section) tab.setAttribute('aria-current', route.view === 'form' ? 'true' : 'page');
+    else tab.removeAttribute('aria-current');
+  }
+}
+
+function disposeForm() {
+  if (state.form) state.form.dispose();
+  state.form = null;
+}
+
+/** Draws the screen for `hash`. A newer call wins over an older one still loading. */
+async function render(hash, { force = false, initial = false } = {}) {
+  const seq = ++state.renderSeq;
+  let route = parseRoute(hash);
+  if (!route) {
+    hash = '#/teachers';
+    history.replaceState(null, '', hash);
+    route = parseRoute(hash);
+  }
+  state.hash = hash;
+  disposeForm();
+  updateTabs(route);
+  const main = $('#main');
+  main.replaceChildren(el('p', { class: 'loading' }, el('span', { class: 'spinner', 'aria-hidden': 'true' }),
+    el('span', { text: route.view === 'form' ? 'กำลังเปิดฟอร์ม…' : 'กำลังโหลดรายการ…' })));
+
+  let screen;
+  try {
+    if (route.view === 'list') screen = await listScreen(route.section, { force });
+    else if (route.view === 'history') screen = await historyScreen();
+    else screen = await formScreen(route.section, route.id, { force });
+  } catch (err) {
+    screen = errorScreen(route, asApiError(err));
+  }
+  if (seq !== state.renderSeq) return;
+  if (screen instanceof FormView) {
+    state.form = screen;
+    main.replaceChildren(screen.build());
+    screen.mounted();
+  } else {
+    main.replaceChildren(screen);
+  }
+  syncTitle();
+  if (!initial) focusHeading();
+}
+
+/** Puts a form view on screen without a fetch (after a save or "load latest"). */
+function showForm(view, hash) {
+  ++state.renderSeq;
+  if (hash && window.location.hash !== hash) history.replaceState(null, '', hash);
+  state.hash = window.location.hash;
+  disposeForm();
+  state.form = view;
+  $('#main').replaceChildren(view.build());
+  view.mounted();
+  syncTitle();
+  focusHeading();
+}
+
+/**
+ * In-app navigation. Asks first when the form has unsaved changes; refuses while a save runs.
+ * Resolves true when the page moved on.
+ */
+async function navigate(hash, { skipGuard = false } = {}) {
+  if (blockedByWrite()) return false;
+  if (!skipGuard && state.form && state.form.isDirty() && !(await confirmLeave())) return false;
+  if (state.form) state.form.discarded = true;
+  if (window.location.hash === hash) {
+    await render(hash, { force: true }); // the same tab again: reload its data
+    return true;
+  }
+  state.expectHash = hash;
+  window.location.hash = hash;
+  return true;
+}
+
+/** Back/forward buttons and typed URLs. The URL has already changed, so a "stay" puts it back. */
+async function onHashChange() {
+  const hash = window.location.hash;
+  if (state.expectHash !== null) {
+    const expected = state.expectHash;
+    state.expectHash = null;
+    if (hash === expected) {
+      await render(hash);
+      return;
+    }
+  }
+  if (hash === state.hash) return;
+  if (state.writing) {
+    history.pushState(null, '', state.hash);
+    toast(BUSY_MESSAGE, { kind: 'info' });
+    return;
+  }
+  if (state.form && state.form.isDirty()) {
+    if (state.guardOpen) return;
+    state.guardOpen = true;
+    const leave = await confirmLeave();
+    state.guardOpen = false;
+    if (!leave) {
+      if (window.location.hash !== state.hash) history.pushState(null, '', state.hash);
+      return;
+    }
+    state.form.discarded = true;
+  }
+  await render(window.location.hash);
+}
+
+/**
+ * In-app links (#/…) go through navigate(), so the guard can ask before the URL changes. Links
+ * that leave the page (ออกจากระบบ) ask first too when the form has unsaved text.
+ */
+function onDocumentClick(event) {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+  if (!link || link.target) return;
+  const href = link.getAttribute('href');
+  if (href === '#main') {
+    event.preventDefault();
+    focusHeading({ scroll: false });
+    $('#main').scrollIntoView({ block: 'start' });
+  } else if (href.startsWith('#/')) {
+    event.preventDefault();
+    navigate(href);
+  } else if (!href.startsWith('#') && (state.writing || (state.form && state.form.isDirty()))) {
+    event.preventDefault();
+    leavePage(() => window.location.assign(link.href));
+  }
+}
+
+function onBeforeUnload(event) {
+  if (state.allowUnload) return;
+  if (state.writing || (state.form && state.form.isDirty())) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+}
+
+/**
+ * True while a write runs. A tap on the busy button itself is ignored quietly (its label already
+ * says "กำลังบันทึก…"); any other write or move gets a short note.
+ */
+function blockedByWrite(button = null) {
+  if (!state.writing) return false;
+  if (!(button && button.classList.contains('is-busy'))) toast(BUSY_MESSAGE, { kind: 'info' });
+  return true;
+}
+
+/** Runs one write: blocks double submits, shows progress on the button, and always cleans up. */
+async function runWrite(button, busyLabel, task) {
+  if (blockedByWrite(button)) return;
+  state.writing = true;
+  document.body.classList.add('is-writing');
+  const saved = button ? [...button.childNodes] : [];
+  if (button) {
+    button.classList.add('is-busy');
+    button.setAttribute('aria-disabled', 'true');
+    button.replaceChildren(el('span', { class: 'spinner', 'aria-hidden': 'true' }), el('span', { text: busyLabel }));
+  }
+  announce(busyLabel);
+  try {
+    await task();
+  } finally {
+    state.writing = false;
+    document.body.classList.remove('is-writing');
+    if (button) {
+      button.classList.remove('is-busy');
+      button.removeAttribute('aria-disabled');
+      button.replaceChildren(...saved);
+    }
+  }
+}
+
+/* ======================================================================== 6. screens */
+
+function screenHead(title, intro, action) {
+  return el('div', { class: 'screen-head' },
+    el('div', { class: 'screen-head-text' },
+      el('h1', { tabindex: '-1', text: title }),
+      intro ? el('p', { class: 'lead', text: intro }) : null),
+    action || null);
+}
+
+async function listScreen(kind, { force }) {
+  const items = await loadList(kind, { force });
+  const cfg = KINDS[kind];
+  const add = el('a', { class: 'btn btn-primary', href: `#/${kind}/new` }, icon('plus'), el('span', { text: cfg.addLabel }));
+  const body = items.length
+    ? el('ul', { class: `cards cards-${kind}`, role: 'list' }, items.map((item) => (kind === 'teachers' ? teacherCard(item) : articleCard(item))))
+    : el('div', { class: 'empty' }, el('p', { text: cfg.emptyText }));
+  return el('section', { class: 'screen' },
+    screenHead(cfg.title, cfg.intro, add),
+    el('p', { class: 'count', text: `ทั้งหมด ${fmtNum(items.length)} รายการ` }),
+    body);
+}
+
+/** The photo to show for a teacher: one uploaded in this visit first, then the public site's. */
+function teacherPhotoSrc(item) {
+  if (!item.image) return null;
+  const local = state.localPhotos.get(item.id);
+  if (local && local.path === item.image) return local.url;
+  return safeHttpUrl(item.imageUrl);
+}
+
+function editLink(kind, id, name) {
+  return el('a', { class: 'btn btn-secondary btn-sm card-edit', href: `#/${kind}/edit/${encodeURIComponent(id)}` },
+    icon('edit'), el('span', { text: 'แก้ไข' }), el('span', { class: 'visually-hidden', text: ` ${name}` }));
+}
+
+function teacherCard(item) {
+  const name = KINDS.teachers.nameOf(item);
+  const compiled = item.status === 'compiled';
+  const thumb = el('div', { class: 'thumb' });
+  const src = teacherPhotoSrc(item);
+  if (src) {
+    const img = el('img', { src, alt: '', loading: 'lazy', decoding: 'async' });
+    img.addEventListener('error', () => img.replaceWith(lotus()), { once: true }); // e.g. not on the site yet
+    thumb.append(img);
+  } else {
+    thumb.append(lotus());
+  }
+  return el('li', { class: 'card' },
+    thumb,
+    el('div', { class: 'card-body' },
+      el('h2', { class: 'card-title', text: name }),
+      el('p', { class: 'card-badges' },
+        el('span', { class: `badge ${compiled ? 'badge-ok' : 'badge-wait'}`, text: compiled ? 'มีประวัติแล้ว' : 'รอประวัติ' })),
+      item.temple ? el('p', { class: 'card-sub', text: String(item.temple) }) : null,
+      editLink('teachers', item.id, name)));
+}
+
+function articleCard(item) {
+  const name = KINDS.academic.nameOf(item);
+  const parts = [];
+  if (item.journal) parts.push(String(item.journal));
+  const volumeIssue = [item.volume ? `ปีที่ ${item.volume}` : '', item.issue ? `ฉบับที่ ${item.issue}` : ''].filter(Boolean).join(' ');
+  if (volumeIssue) parts.push(volumeIssue);
+  const published = typeof item.published === 'string' ? thaiDate(item.published) : '';
+  if (published) parts.push(`เผยแพร่ ${published}`);
+  return el('li', { class: 'card' },
+    el('div', { class: 'card-body' },
+      item.type ? el('p', { class: 'card-badges' }, el('span', { class: 'badge badge-type', text: String(item.type) })) : null,
+      el('h2', { class: 'card-title clamp-3', text: name }),
+      parts.length ? el('p', { class: 'card-sub', text: parts.join(' · ') }) : null,
+      editLink('academic', item.id, name)));
+}
+
+async function historyScreen() {
+  // The lists give names to the ids; they are usually cached, and their failure does not matter here.
+  const [res] = await Promise.all([
+    api('GET', '/api/history?limit=50'),
+    loadList('teachers').catch(() => null),
+    loadList('academic').catch(() => null),
+  ]);
+  const items = Array.isArray(res.items) ? res.items.filter(isObject) : [];
+  const body = items.length
+    ? el('ol', { class: 'history', role: 'list' }, items.map(historyItem))
+    : el('div', { class: 'empty' }, el('p', { text: 'ยังไม่มีประวัติการแก้ไข' }));
+  return el('section', { class: 'screen' },
+    screenHead('ประวัติการแก้ไข', 'การแก้ไขล่าสุด 50 รายการ เรียงจากใหม่ไปเก่า'),
+    body);
+}
+
+function historyItem(entry) {
+  const kind = entry.kind === 'teachers' || entry.kind === 'academic' ? entry.kind : null;
+  const label = (kind && ACTION_LABELS[kind][entry.action]) || 'แก้ไขเนื้อหา';
+  const id = typeof entry.id === 'string' ? entry.id : '';
+  const cached = kind && id ? findCached(kind, id) : null;
+  const name = cached ? KINDS[kind].nameOf(cached) : id;
+  const commit = typeof entry.commitUrl === 'string' && /^https:\/\/github\.com\//.test(entry.commitUrl) ? entry.commitUrl : null;
+  return el('li', { class: 'hist' },
+    el('p', { class: 'hist-time' }, el('time', { datetime: typeof entry.at === 'string' ? entry.at : null, text: thaiDateTime(entry.at) })),
+    el('p', { class: 'hist-what', text: name ? `${label}: ${name}` : label }),
+    entry.email ? el('p', { class: 'hist-who', text: `โดย ${entry.email}` }) : null,
+    commit ? externalLink(commit, 'ดูการเปลี่ยนแปลงบน GitHub', 'ext-link') : null);
+}
+
+async function formScreen(kind, id, { force }) {
+  if (!id) {
+    loadList(kind).catch(() => {}); // only to warn early about an id that is taken
+    return new FormView(kind, null);
+  }
+  const items = await loadList(kind, { force });
+  const item = items.find((x) => x.id === id);
+  if (!item) {
+    return el('section', { class: 'screen' },
+      screenHead('ไม่พบรายการนี้', 'รายการอาจถูกลบไปแล้ว หรือลิงก์ไม่ถูกต้อง'),
+      el('a', { class: 'btn btn-secondary', href: `#/${kind}` }, icon('back'), el('span', { text: KINDS[kind].backLabel })));
+  }
+  return new FormView(kind, item);
+}
+
+function errorScreen(route, err) {
+  const title = route.view === 'history' ? 'ประวัติการแก้ไข' : KINDS[route.section].title;
+  const session = err.code === 'session';
+  const retry = el('button', {
+    type: 'button',
+    class: 'btn btn-primary',
+    on: { click: () => (session ? reloadPage() : render(state.hash, { force: true })) },
+  }, icon('refresh'), el('span', { text: session ? 'โหลดหน้าใหม่' : 'ลองอีกครั้ง' }));
+  // A network failure shows MESSAGES.network with "ลองอีกครั้ง" (the session is fine).
+  const shown = session ? new ApiError('session', 'ยังโหลดข้อมูลไม่ได้ กรุณาเข้าสู่ระบบใหม่ แล้วลองอีกครั้ง') : err;
+  const box = errorAlert(shown);
+  box.append(el('div', { class: 'alert-actions' }, retry));
+  return el('section', { class: 'screen' }, screenHead(title), box);
+}
+
+/** Full-page messages when the session check at start-up fails. */
+function showFatal(err) {
+  let title;
+  const texts = [];
+  const actions = [];
+  // The server's message is the heading, so the page does not say the same thing twice.
+  if (err.code === 'not_configured') {
+    title = err.message;
+    texts.push('ผู้ดูแลระบบยังตั้งค่าการเข้าสู่ระบบหรือการเชื่อมต่อกับ GitHub ไม่ครบ เมื่อตั้งค่าเรียบร้อยแล้ว หน้านี้จะใช้งานได้ตามปกติ');
+  } else if (err.code === 'not_editor') {
+    title = err.message;
+    texts.push('หากต้องการสิทธิ์แก้ไข กรุณาติดต่อผู้ดูแลระบบของชมรม หรือออกจากระบบแล้วเข้าด้วยอีเมลอื่น');
+    actions.push(el('a', { class: 'btn btn-primary', href: '/cdn-cgi/access/logout' }, 'ออกจากระบบ'));
+  } else if (err.code === 'session') {
+    $('#session-banner').hidden = true; // this page says the same thing
+    document.body.classList.remove('has-session-banner');
+    title = 'กรุณาเข้าสู่ระบบใหม่';
+    texts.push('หมดเวลาเข้าสู่ระบบแล้ว กดโหลดหน้าใหม่เพื่อเข้าสู่ระบบอีกครั้ง');
+    actions.push(el('button', { type: 'button', class: 'btn btn-primary', on: { click: reloadPage } }, icon('refresh'), el('span', { text: 'โหลดหน้าใหม่' })));
+  } else {
+    title = 'เปิดระบบไม่สำเร็จ';
+    texts.push(err.message);
+    actions.push(el('button', { type: 'button', class: 'btn btn-primary', on: { click: reloadPage } }, icon('refresh'), el('span', { text: 'ลองอีกครั้ง' })));
+  }
+  $('#main').replaceChildren(el('section', { class: 'screen' },
+    el('h1', { tabindex: '-1', text: title }),
+    texts.map((text) => el('p', { class: 'lead', text })),
+    actions.length ? el('div', { class: 'alert-actions' }, actions) : null));
+  syncTitle();
+  focusHeading();
+}
+
+/* ======================================================================== 7. the edit form */
+
+/**
+ * One add/edit form. `item` is the entry as the API returns it (TeacherView / AcademicView), or
+ * null for a new entry. `previousOf` holds the fields the editor changed before "load latest"
+ * (only those), and `previousBase` the values those fields had when the editor started (null for
+ * a new entry); `staged` is a photo picked but not uploaded yet, carried over when the form is
+ * redrawn.
+ */
+class FormView {
+  constructor(kind, item, { previousOf = null, previousBase = null, staged = null } = {}) {
+    this.kind = kind;
+    this.cfg = KINDS[kind];
+    this.item = item || null;
+    this.isCreate = !item;
+    this.baseHash = item ? item.hash : null;
+    this.controls = {}; // field key -> control
+    this.rowRefs = {}; // list key -> the rows sent, in order (maps the server's "sources.2.url")
+    this.errorTargets = new Set();
+    this.previousOf = previousOf;
+    this.previousBase = previousBase;
+    this.previousOpen = false;
+    this.discarded = false; // the editor chose to leave without saving
+    this.disposed = false;
+    this.resultUnknown = false; // the last save lost its answer: it may have gone through
+    this.photo = kind === 'teachers' ? new PhotoPanel(this, staged) : null;
+  }
+
+  // ---- building ----
+
+  build() {
+    const cfg = this.cfg;
+    const name = this.isCreate ? '' : cfg.nameOf(this.item);
+    // A long article title gets a smaller heading of at most three lines (the field below has it all).
+    const heading = el('h1', { id: 'screen-title', tabindex: '-1' },
+      this.isCreate
+        ? cfg.newTitle
+        : [el('span', { class: 'eyebrow', text: cfg.editEyebrow }),
+          el('span', { class: 'visually-hidden', text: ': ' }), // a pause between the two lines when read aloud
+          el('span', { class: name.length > 60 ? 'h1-main h1-long' : 'h1-main', text: name })]);
+    const links = [];
+    if (!this.isCreate) {
+      const page = publicPageUrl(this.kind, this.item);
+      if (page) links.push(externalLink(page, 'ดูหน้านี้บนเว็บไซต์', 'ext-link'));
+      if (this.photo) {
+        links.push(el('button', { type: 'button', class: 'linklike ext-link', on: { click: () => this.photo.focusSection() } },
+          icon('image'), el('span', { text: 'ไปที่ส่วนรูปภาพ' })));
+      }
+    }
+    const head = el('div', { class: 'form-head' },
+      el('a', { class: 'back-link', href: `#/${this.kind}` }, icon('back'), el('span', { text: cfg.backLabel })),
+      heading,
+      links.length ? el('div', { class: 'head-links' }, links) : null,
+      el('p', { class: 'notice' }, icon('info'), el('span', { text: PUBLISH_NOTE })));
+
+    this.alerts = el('div', { class: 'form-alerts', tabindex: '-1' });
+    const form = el('form', { class: 'form', novalidate: true, 'aria-labelledby': 'screen-title' });
+    // Saving publishes, so it happens only from the save button, never from Enter in a field.
+    form.addEventListener('submit', (event) => event.preventDefault());
+    form.addEventListener('keydown', (event) => this.onKeydown(event));
+    form.addEventListener('input', (event) => {
+      if (event.target instanceof HTMLTextAreaElement) autoGrow(event.target);
+    });
+    for (const section of cfg.sections) form.append(this.buildSection(section));
+    form.append(this.buildActions());
+    this.form = form;
+
+    const root = el('div', { class: 'screen-form' }, head, this.alerts);
+    const previous = this.previousOf ? this.buildPrevious() : null;
+    if (previous) root.append(previous);
+    root.append(form);
+    if (this.photo) root.append(this.photo.build());
+    if (!this.isCreate) root.append(this.buildDelete());
+    this.root = root;
+
+    this.initialValues = this.collect();
+    this.initial = this.snapshot();
+    return root;
+  }
+
+  /** After the form is in the page: sizes that need layout. */
+  mounted() {
+    this.root.querySelectorAll('textarea').forEach(autoGrow);
+  }
+
+  dispose() {
+    this.disposed = true;
+  }
+
+  buildSection(section) {
+    const id = uid('sec');
+    const box = el('section', { class: 'panel', 'aria-labelledby': id },
+      el('h2', { class: 'section-title', id, text: section.title }));
+    for (const entry of section.fields) {
+      box.append(Array.isArray(entry)
+        ? el('div', { class: 'field-row' }, entry.map((key) => this.buildField(key)))
+        : this.buildField(entry));
+    }
+    return box;
+  }
+
+  buildField(key) {
+    const spec = this.cfg.fields[key];
+    if (spec.type === 'id' && !this.isCreate) return this.buildIdDisplay(spec);
+    if (spec.type === 'radio') return this.buildRadio(key, spec);
+    if (spec.type === 'list' || spec.type === 'pairs') return this.buildList(key, spec);
+    return this.buildInputField(key, spec);
+  }
+
+  /** The value a field starts with: the stored one, or the default of a new entry. */
+  startValue(key) {
+    const spec = this.cfg.fields[key];
+    if (!this.item) {
+      if (spec.type === 'list') return [];
+      if (spec.type === 'pairs') return spec.minItems ? [{}] : [];
+      return spec.defaultNew || '';
+    }
+    const value = this.item[key];
+    if (spec.type === 'list') return Array.isArray(value) ? value.map((x) => (x === null || x === undefined ? '' : String(x))) : [];
+    if (spec.type === 'pairs') return Array.isArray(value) ? value.map((x) => (isObject(x) ? x : {})) : [];
+    return value === null || value === undefined ? '' : String(value);
+  }
+
+  /** An input or textarea with the attributes its type needs. */
+  makeInput(type, { id, value = '', lang = null, rows = 2 } = {}) {
+    const base = { id, class: 'input', autocomplete: 'off' };
+    let input;
+    if (type === 'longline' || type === 'paragraphs') {
+      input = el('textarea', {
+        ...base,
+        class: `input ta-${rows}`,
+        rows,
+        'data-rows': rows,
+        lang,
+        enterkeyhint: type === 'longline' ? 'next' : null,
+        'data-single': type === 'longline' ? true : null,
+      });
+    } else if (type === 'url') {
+      input = el('input', { ...base, type: 'url', inputmode: 'url', autocapitalize: 'none', spellcheck: 'false', lang: 'en', placeholder: 'https://', enterkeyhint: 'next' });
+    } else if (type === 'int') {
+      input = el('input', { ...base, class: 'input input-short', type: 'text', inputmode: 'numeric', autocapitalize: 'none', spellcheck: 'false', enterkeyhint: 'next' });
+    } else if (type === 'id') {
+      input = el('input', { ...base, type: 'text', autocapitalize: 'none', spellcheck: 'false', lang: 'en', enterkeyhint: 'next' });
+    } else if (type === 'date') {
+      // A stored date that is not YYYY-MM-DD is shown as text, so it is never silently emptied.
+      const asDate = value === '' || isRealDate(value);
+      input = el('input', asDate
+        ? { ...base, type: 'date', min: '1900-01-01', max: '2100-12-31', enterkeyhint: 'next' }
+        : { ...base, type: 'text', lang: 'en', enterkeyhint: 'next' });
+    } else {
+      input = el('input', { ...base, type: 'text', lang, enterkeyhint: 'next' });
+    }
+    input.value = value;
+    return input;
+  }
+
+  /** A labelled field with hints, an error line, the control and (for long texts) a counter. */
+  buildInputField(key, spec) {
+    const id = `f-${key}`;
+    const input = this.makeInput(spec.type, { id, value: this.startValue(key), lang: spec.lang || null, rows: spec.rows || 2 });
+    const describedBy = [];
+    const parts = [el('label', { class: 'label', for: id }, spec.label, spec.requiredMsg ? el('span', { class: 'req', text: ' (จำเป็น)' }) : null)];
+    for (const hint of [spec.hint, spec.hint2]) {
+      if (!hint) continue;
+      const hintId = uid('hint');
+      describedBy.push(hintId);
+      parts.push(el('p', { class: 'hint', id: hintId, text: hint }));
+    }
+    if (spec.markupKey && this.item && this.item[spec.markupKey] === true) {
+      const noteId = uid('note');
+      describedBy.push(noteId);
+      parts.push(el('p', { class: 'note-markup', id: noteId }, icon('alert'), el('span', { text: MARKUP_NOTE })));
+    }
+    const errEl = el('p', { class: 'field-error', id: uid('err'), hidden: true });
+    parts.push(errEl);
+
+    if (spec.type === 'date') {
+      const thai = el('p', { class: 'date-thai' });
+      const clear = el('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, 'ล้างวันที่');
+      const sync = () => {
+        const text = thaiDate(input.value, true);
+        thai.textContent = text ? `ตรงกับวันที่ ${text}` : '';
+        thai.hidden = !text;
+        clear.hidden = !input.value;
+      };
+      clear.addEventListener('click', () => {
+        input.value = '';
+        input.dispatchEvent(new Event('input', { bubbles: true })); // clears an error, updates the preview
+        input.focus();
+      });
+      input.addEventListener('input', sync);
+      input.addEventListener('change', sync);
+      sync();
+      parts.push(el('div', { class: 'date-row' }, input, clear), thai);
+    } else {
+      parts.push(input);
+    }
+
+    let counter = null;
+    if (spec.max && (spec.type === 'line' || spec.type === 'longline' || spec.type === 'paragraphs')) {
+      counter = el('p', { class: 'counter', hidden: true });
+      parts.push(counter);
+    }
+    if (describedBy.length) input.setAttribute('aria-describedby', describedBy.join(' '));
+
+    const wrap = el('div', { class: 'field' }, parts);
+    const target = { getLabel: () => spec.label, inputs: [input], errEl, wrap, describedBy, focusEl: input };
+    input.addEventListener('input', () => {
+      this.clearTargetError(target);
+      if (counter) updateCounter(counter, input.value, spec);
+    });
+    if (counter) updateCounter(counter, input.value, spec);
+    if (spec.type === 'id') {
+      input.addEventListener('change', () => { input.value = input.value.trim().toLowerCase(); });
+    }
+    if (spec.type === 'int') {
+      input.addEventListener('change', () => { input.value = arabicDigits(input.value.trim()); });
+    }
+    this.controls[key] = { key, spec, kind: 'single', input, target, get: () => input.value };
+    return wrap;
+  }
+
+  /** The id of a saved entry: shown, never editable (DESIGN.md §7). */
+  buildIdDisplay(spec) {
+    return el('div', { class: 'field' },
+      el('p', { class: 'label', text: spec.label }),
+      el('p', { class: 'static-value', lang: 'en' }, el('code', { text: this.item.id })),
+      el('p', { class: 'hint', text: 'รหัสนี้ใช้ในลิงก์ของหน้าเว็บ จึงเปลี่ยนไม่ได้' }));
+  }
+
+  buildRadio(key, spec) {
+    const value = this.startValue(key);
+    const errEl = el('p', { class: 'field-error', id: uid('err'), hidden: true });
+    const inputs = [];
+    const options = spec.options.map((option) => {
+      const id = `f-${key}-${option.value}`;
+      const input = el('input', { type: 'radio', name: key, id, value: option.value, checked: value === option.value });
+      inputs.push(input);
+      return el('label', { class: 'option', for: id }, input,
+        el('span', null, el('span', { class: 'option-title', text: option.title }), ' ', el('span', { text: option.desc })));
+    });
+    const wrap = el('fieldset', { class: 'field fieldset' },
+      el('legend', { class: 'label' }, spec.label, el('span', { class: 'req', text: ' (จำเป็น)' })),
+      errEl,
+      el('div', { class: 'options' }, options));
+    const target = {
+      getLabel: () => spec.label,
+      inputs,
+      errEl,
+      wrap,
+      describedBy: [],
+      get focusEl() { return inputs.find((x) => x.checked) || inputs[0]; },
+    };
+    for (const input of inputs) input.addEventListener('change', () => this.clearTargetError(target));
+    this.controls[key] = { key, spec, kind: 'single', target, get: () => (inputs.find((x) => x.checked) || {}).value || '' };
+    return wrap;
+  }
+
+  /** Repeatable rows (works, disciples, keywords, sources, authors) with add and remove buttons. */
+  buildList(key, spec) {
+    const errEl = el('p', { class: 'field-error', id: uid('err'), hidden: true });
+    const describedBy = [];
+    let hintEl = null;
+    if (spec.hint) {
+      const hintId = uid('hint');
+      describedBy.push(hintId);
+      hintEl = el('p', { class: 'hint', id: hintId, text: spec.hint });
+    }
+    const rowsBox = el('ol', { class: 'rows', role: 'list' });
+    const emptyNote = el('p', { class: 'rows-empty', text: 'ยังไม่มีรายการ' });
+    const addBtn = el('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, icon('plus'), el('span', { text: spec.addLabel }));
+    const maxNote = el('p', { class: 'rows-max', hidden: true, text: `ครบจำนวนสูงสุดแล้ว (${fmtNum(spec.maxItems)} รายการ)` });
+    const wrap = el('fieldset', { class: 'field fieldset' },
+      el('legend', { class: 'label' }, spec.label, spec.minItems ? el('span', { class: 'req', text: ' (จำเป็น)' }) : null),
+      hintEl, errEl, rowsBox, emptyNote, addBtn, maxNote);
+    if (describedBy.length) wrap.setAttribute('aria-describedby', describedBy.join(' '));
+    const ctrl = { key, spec, kind: 'list', rows: [], rowsBox, emptyNote, addBtn, maxNote };
+    // The list as a whole (for "at least one author" or "too many items").
+    ctrl.target = {
+      getLabel: () => spec.label,
+      inputs: [],
+      errEl,
+      wrap,
+      describedBy,
+      get focusEl() { return ctrl.rows.length ? ctrl.rows[0].first : addBtn; },
+    };
+    addBtn.addEventListener('click', () => {
+      const row = this.addRow(ctrl, null);
+      if (row) row.first.focus();
+      this.clearTargetError(ctrl.target);
+    });
+    for (const value of this.startValue(key)) this.addRow(ctrl, value);
+    this.syncRows(ctrl);
+    this.controls[key] = ctrl;
+    return wrap;
+  }
+
+  addRow(ctrl, value) {
+    const { spec } = ctrl;
+    if (ctrl.rows.length >= spec.maxItems) return null;
+    const row = { inputs: {}, targets: {}, n: 0 };
+    row.removeBtn = el('button', { type: 'button', class: 'btn-remove' }, icon('trash'), el('span', { text: 'ลบ' }));
+    row.removeBtn.addEventListener('click', () => this.removeRow(ctrl, row));
+
+    if (spec.type === 'list') {
+      const input = this.makeInput(spec.item, { id: uid('f'), value: typeof value === 'string' ? value : '', rows: 2 });
+      const errEl = el('p', { class: 'field-error', id: uid('err'), hidden: true });
+      row.numEl = el('span', { class: 'row-num', 'aria-hidden': 'true' });
+      // Long items get the full width on phones; their remove button goes below (see .row-long).
+      row.el = el('li', { class: spec.item === 'longline' ? 'row row-long' : 'row' },
+        row.numEl, el('div', { class: 'row-main' }, errEl, input), row.removeBtn);
+      row.inputs.value = input;
+      row.targets.value = { getLabel: () => `${spec.itemName} ลำดับที่ ${row.n}`, inputs: [input], errEl, wrap: row.el, describedBy: [], focusEl: input };
+      input.addEventListener('input', () => this.clearTargetError(row.targets.value));
+      row.first = input;
+    } else {
+      row.titleEl = el('p', { class: 'row-card-title' });
+      const subs = spec.sub.map((sub) => {
+        const id = uid('f');
+        const start = isObject(value) && value[sub.key] !== undefined && value[sub.key] !== null ? String(value[sub.key]) : '';
+        const input = this.makeInput(sub.type, { id, value: start, rows: 2 });
+        const errEl = el('p', { class: 'field-error', id: uid('err'), hidden: true });
+        const wrap = el('div', { class: 'sub-field' },
+          el('label', { class: 'sub-label', for: id }, sub.label, sub.requiredMsg ? el('span', { class: 'req', text: ' (จำเป็น)' }) : null),
+          errEl, input);
+        row.inputs[sub.key] = input;
+        row.targets[sub.key] = { getLabel: () => `${spec.itemName} ลำดับที่ ${row.n} – ${sub.label}`, inputs: [input], errEl, wrap, describedBy: [], focusEl: input };
+        input.addEventListener('input', () => this.clearTargetError(row.targets[sub.key]));
+        return wrap;
+      });
+      row.el = el('li', { class: 'row-card' }, el('div', { class: 'row-card-head' }, row.titleEl, row.removeBtn), subs);
+      row.first = row.inputs[spec.sub[0].key];
+    }
+    ctrl.rows.push(row);
+    ctrl.rowsBox.append(row.el);
+    this.syncRows(ctrl);
+    if (this.root && this.root.isConnected) row.el.querySelectorAll('textarea').forEach(autoGrow);
+    return row;
+  }
+
+  removeRow(ctrl, row) {
+    const index = ctrl.rows.indexOf(row);
+    if (index === -1) return;
+    ctrl.rows.splice(index, 1);
+    for (const target of Object.values(row.targets)) this.errorTargets.delete(target);
+    row.el.remove();
+    this.syncRows(ctrl);
+    const next = ctrl.rows[index] || ctrl.rows[index - 1];
+    (next ? next.first : ctrl.addBtn).focus();
+    announce(`ลบ${ctrl.spec.itemName}แล้ว`);
+  }
+
+  /** Numbers, labels, the empty note and the add button after rows change. */
+  syncRows(ctrl) {
+    const { spec } = ctrl;
+    ctrl.rows.forEach((row, i) => {
+      row.n = i + 1;
+      row.removeBtn.setAttribute('aria-label', `ลบ${spec.itemName} ลำดับที่ ${row.n}`);
+      if (spec.type === 'list') {
+        row.numEl.textContent = `${row.n}.`;
+        row.inputs.value.setAttribute('aria-label', `${spec.itemName} ลำดับที่ ${row.n}`);
+      } else {
+        row.titleEl.textContent = `${spec.itemName} ${row.n}`;
+      }
+    });
+    const full = ctrl.rows.length >= spec.maxItems;
+    ctrl.emptyNote.hidden = ctrl.rows.length > 0;
+    ctrl.addBtn.hidden = full;
+    ctrl.maxNote.hidden = !full;
+  }
+
+  buildActions() {
+    this.saveBtn = el('button', { type: 'button', class: 'btn btn-primary btn-save', 'data-write': true },
+      icon('check'), el('span', { text: 'บันทึก' }));
+    this.saveBtn.addEventListener('click', () => this.save());
+    const cancel = el('button', { type: 'button', class: 'btn btn-ghost btn-cancel' }, el('span', { text: 'ยกเลิก' }));
+    cancel.addEventListener('click', () => navigate(`#/${this.kind}`));
+    return el('div', { class: 'form-actions' }, this.saveBtn, cancel);
+  }
+
+  buildDelete() {
+    const id = uid('sec');
+    this.deleteAlerts = el('div', { class: 'panel-alerts', tabindex: '-1' });
+    const button = el('button', { type: 'button', class: 'btn btn-danger-outline', 'data-write': true },
+      icon('trash'), el('span', { text: 'ลบรายการนี้' }));
+    button.addEventListener('click', () => this.remove(button));
+    return el('section', { class: 'panel panel-danger', 'aria-labelledby': id },
+      el('h2', { class: 'section-title', id, text: 'ลบรายการนี้' }),
+      el('p', { class: 'muted', text: this.cfg.deleteText }),
+      this.deleteAlerts,
+      button);
+  }
+
+  /**
+   * After "load latest": the fields this editor changed (and only those) where they differ from
+   * the latest data. A field the editor emptied says so; a field the other editor changed too
+   * is marked, so it is compared before anything is copied over.
+   */
+  buildPrevious() {
+    const rows = previousRows(this.cfg.fields, this.cfg.inputKeys,
+      { previousOf: this.previousOf, previousBase: this.previousBase }, (key) => this.startValueForDisplay(key));
+    if (!rows.length) return null;
+    const titleId = uid('prev');
+    // The box says itself that the latest data was loaded: no toast covers it (reloadLatest).
+    const box = el('section', { class: 'alert alert-warn previous', 'aria-labelledby': titleId },
+      el('h2', { class: 'alert-title', id: titleId }, icon('info'), el('span', { text: 'ช่องที่คุณแก้ไว้ (ยังไม่ได้บันทึก)' })),
+      el('p', { text: `${LOADED_LATEST} ฟอร์มด้านล่างเป็นข้อมูลล่าสุด กล่องนี้แสดงเฉพาะช่องที่คุณแก้ไว้ คัดลอกส่วนที่ต้องการไปวางในฟอร์ม แล้วกดบันทึกอีกครั้ง` }));
+    for (const { spec, text, emptied, alsoChanged } of rows) {
+      const id = uid('prev');
+      const both = alsoChanged
+        ? el('p', { class: 'previous-both' }, icon('alert'), el('span', { text: 'ผู้แก้ไขอีกคนแก้ช่องนี้ด้วย ตรวจข้อความในฟอร์มก่อนคัดลอก' }))
+        : null;
+      const parts = emptied
+        ? [el('p', { class: 'previous-label', text: spec.label }), both, el('p', { class: 'previous-emptied', text: 'คุณลบข้อความในช่องนี้ไว้' })]
+        : [el('label', { class: 'previous-label', for: id, text: spec.label }), both,
+          el('textarea', { id, class: 'input ta-2', rows: 2, 'data-rows': 2, readonly: true, value: text })];
+      box.append(...parts.filter(Boolean)); // append() would write a null as the text 'null'
+    }
+    const hide = el('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, 'ซ่อนกล่องนี้');
+    hide.addEventListener('click', () => {
+      this.previousOpen = false;
+      box.remove();
+      focusHeading({ scroll: false });
+    });
+    box.append(el('div', { class: 'alert-actions' }, hide));
+    this.previousOpen = true;
+    return box;
+  }
+
+  startValueForDisplay(key) {
+    const spec = this.cfg.fields[key];
+    const value = this.startValue(key);
+    return spec.type === 'pairs' ? value.filter(isObject) : value;
+  }
+
+  // ---- reading the form ----
+
+  /** The form's values; empty rows are left out, and this.rowRefs maps what is sent to the rows. */
+  collect() {
+    const values = {};
+    this.rowRefs = {};
+    for (const [key, ctrl] of Object.entries(this.controls)) {
+      if (ctrl.kind !== 'list') {
+        values[key] = ctrl.get();
+        continue;
+      }
+      const items = [];
+      const refs = [];
+      for (const row of ctrl.rows) {
+        if (ctrl.spec.type === 'list') {
+          const text = row.inputs.value.value;
+          if (!text.trim()) continue;
+          items.push(text);
+        } else {
+          const entry = {};
+          let any = false;
+          for (const sub of ctrl.spec.sub) {
+            const text = row.inputs[sub.key].value;
+            if (text.trim()) any = true;
+            if (text.trim() || sub.requiredMsg) entry[sub.key] = text; // an empty optional part is not sent
+          }
+          if (!any) continue;
+          items.push(entry);
+        }
+        refs.push(row);
+      }
+      values[key] = items;
+      this.rowRefs[key] = refs;
+    }
+    return values;
+  }
+
+  /** A comparable picture of the form, for the unsaved-change guard (whitespace at the ends ignored). */
+  snapshot() {
+    return JSON.stringify(this.collect(), (key, value) => (typeof value === 'string' ? value.trim() : value));
+  }
+
+  isDirty() {
+    if (this.discarded || this.disposed) return false;
+    if (this.photo && this.photo.hasStaged()) return true;
+    if (this.previousOpen) return true;
+    return this.snapshot() !== this.initial;
+  }
+
+  /** The `item` body of PUT (TeacherInput / AcademicInput). */
+  payload(values) {
+    const item = {};
+    if (this.isCreate) item.id = values.id.trim().toLowerCase();
+    for (const key of this.cfg.inputKeys) {
+      const spec = this.cfg.fields[key];
+      let value = values[key];
+      if (spec.type === 'int') {
+        const digits = arabicDigits(cleanLine(value));
+        value = /^\d{1,6}$/.test(digits) ? Number(digits) : digits;
+      }
+      item[key] = value;
+    }
+    return item;
+  }
+
+  /**
+   * The same checks as the server, so most mistakes show without a round trip. Every text and
+   * link the editor changed is also checked for secrets (public/rules.js), with the server's
+   * message, which names the part to remove. Like the server, a value left exactly as it is
+   * stored is not checked again: it is already published, and an entry must stay saveable.
+   */
+  validate(values) {
+    const fields = {};
+    const fail = (path, message) => { if (!(path in fields)) fields[path] = message; };
+    const secret = (path, text, kept = false) => {
+      const problem = kept ? null : secretProblem(text);
+      if (problem) fail(path, problem);
+    };
+    // The stored value of a field (a new entry has none), and a stored list.
+    const stored = (key) => (this.item && Object.hasOwn(this.item, key) ? this.item[key] : undefined);
+    const storedList = (key) => (Array.isArray(stored(key)) ? stored(key) : []);
+    for (const [key, ctrl] of Object.entries(this.controls)) {
+      const spec = ctrl.spec;
+      const value = values[key];
+      switch (spec.type) {
+        case 'id': {
+          const id = value.trim().toLowerCase();
+          if (id.length < 3 || id.length > spec.max || !ID_PATTERN.test(id)) fail(key, V.id(spec.max));
+          else if (reservedIdProblem(id, this.kind)) fail(key, reservedIdProblem(id, this.kind));
+          else if (findCached(this.kind, id)) fail(key, MESSAGES.exists);
+          else secret(key, id);
+          break;
+        }
+        case 'line':
+        case 'longline': {
+          const text = cleanLine(value);
+          if (!text) { if (spec.requiredMsg) fail(key, spec.requiredMsg); }
+          else if (spec.max && text.length > spec.max) fail(key, V.tooLong(spec.max));
+          else secret(key, text, text === stored(key));
+          break;
+        }
+        case 'paragraphs': {
+          // Measured and checked as the server reads it (cleanText, public/rules.js).
+          const text = cleanText(value);
+          // Unchanged text keeps the stored HTML on the server, which then neither measures it nor
+          // checks it for secrets again.
+          if (this.item && sameParagraphs(value, stored(key))) break;
+          if (text.length > spec.max) fail(key, V.tooLong(spec.max));
+          else if (paragraphsOf(text).some((p) => p.length > spec.paraMax)) fail(key, V.paragraph(spec.paraMax));
+          else {
+            // As typed and as the HTML the Worker would store, with the Worker's own function.
+            const problem = paragraphsSecretProblem(text);
+            if (problem) fail(key, problem);
+          }
+          break;
+        }
+        case 'url': {
+          const text = cleanLine(value);
+          const problem = text ? urlProblem(text) : null;
+          if (problem) fail(key, problem);
+          else secret(key, text, text === stored(key));
+          break;
+        }
+        case 'int': {
+          const digits = arabicDigits(cleanLine(value));
+          if (digits && (!/^\d{1,6}$/.test(digits) || Number(digits) < 1 || Number(digits) > spec.max)) fail(key, spec.msg);
+          break;
+        }
+        case 'date': {
+          const text = value.trim();
+          if (!text) { if (spec.requiredMsg) fail(key, spec.requiredMsg); break; }
+          const problem = dateProblem(text);
+          if (problem) fail(key, problem);
+          break;
+        }
+        case 'radio':
+          if (!value) fail(key, spec.requiredMsg);
+          break;
+        case 'list':
+          // An item the stored list already has (in any place) is kept as it is.
+          value.forEach((text, i) => {
+            const item = cleanLine(text);
+            if (item.length > spec.itemMax) fail(`${key}.${i}`, V.tooLong(spec.itemMax));
+            else secret(`${key}.${i}`, item, storedList(key).includes(item));
+          });
+          if (value.length > spec.maxItems) fail(key, V.tooMany(spec.maxItems));
+          break;
+        case 'pairs':
+          // A part that a stored row (in any place) has in the same field is kept as it is.
+          value.forEach((entry, i) => {
+            for (const sub of spec.sub) {
+              const text = cleanLine(entry[sub.key]);
+              const path = `${key}.${i}.${sub.key}`;
+              const kept = storedList(key).some((row) => isObject(row) && row[sub.key] === text);
+              if (!text) { if (sub.requiredMsg) fail(path, sub.requiredMsg); }
+              else if (sub.type === 'url') { const problem = urlProblem(text); if (problem) fail(path, problem); else secret(path, text, kept); }
+              else if (sub.max && text.length > sub.max) fail(path, V.tooLong(sub.max));
+              else secret(path, text, kept);
+            }
+          });
+          if (value.length > spec.maxItems) fail(key, V.tooMany(spec.maxItems));
+          if (spec.minItems && value.length < spec.minItems) fail(key, spec.minMsg);
+          break;
+        default:
+          break;
+      }
+    }
+    // The site shows a profile page only for compiled entries with a bio.
+    if (this.kind === 'teachers' && values.status === 'compiled' && !cleanText(values.bioText)) {
+      fail('bioText', V.compiledNeedsBio);
+    }
+    return fields;
+  }
+
+  // ---- errors ----
+
+  /** The control behind a field name such as "name", "sources.2.url" or "works.3". */
+  findTarget(path) {
+    // Field names come from the server: only own keys count (never "constructor" or "__proto__").
+    const parts = String(path).replace(/\[(\d+)\]/g, '.$1').split('.');
+    const aliases = { bio: 'bioText', teaching: 'teachingText' };
+    const key = Object.hasOwn(aliases, parts[0]) ? aliases[parts[0]] : parts[0];
+    if (!Object.hasOwn(this.controls, key)) return null;
+    const ctrl = this.controls[key];
+    if (ctrl.kind !== 'list' || parts.length === 1) return ctrl.target;
+    const refs = Object.hasOwn(this.rowRefs, key) ? this.rowRefs[key] : [];
+    const row = /^\d+$/.test(parts[1]) ? refs[Number(parts[1])] : null;
+    if (!row) return ctrl.target;
+    if (parts[2] && Object.hasOwn(row.targets, parts[2])) return row.targets[parts[2]];
+    return row.targets.value || Object.values(row.targets)[0];
+  }
+
+  setTargetError(target, message) {
+    target.errEl.replaceChildren(icon('alert'), el('span', { text: message }));
+    target.errEl.hidden = false;
+    const describedBy = [...target.describedBy, target.errEl.id].join(' ');
+    if (target.inputs.length) {
+      for (const input of target.inputs) {
+        input.setAttribute('aria-invalid', 'true');
+        input.setAttribute('aria-describedby', describedBy);
+      }
+    } else {
+      target.wrap.setAttribute('aria-describedby', describedBy);
+    }
+    target.wrap.classList.add('has-error');
+    this.errorTargets.add(target);
+  }
+
+  clearTargetError(target) {
+    if (!this.errorTargets.has(target)) return;
+    this.errorTargets.delete(target);
+    target.errEl.hidden = true;
+    target.errEl.replaceChildren();
+    const restore = (node) => {
+      if (target.describedBy.length) node.setAttribute('aria-describedby', target.describedBy.join(' '));
+      else node.removeAttribute('aria-describedby');
+    };
+    if (target.inputs.length) {
+      for (const input of target.inputs) {
+        input.removeAttribute('aria-invalid');
+        restore(input);
+      }
+    } else {
+      restore(target.wrap);
+    }
+    target.wrap.classList.remove('has-error');
+  }
+
+  clearErrors() {
+    for (const target of [...this.errorTargets]) this.clearTargetError(target);
+    this.alerts.replaceChildren();
+  }
+
+  /**
+   * Field errors (from this page or the server's `fields`): each next to its field, a summary at the
+   * top, and focus on the first invalid field.
+   */
+  showErrors(fields, title = MESSAGES.invalid) {
+    this.clearErrors();
+    const items = [];
+    for (const [path, message] of Object.entries(fields || {})) {
+      if (typeof message !== 'string' || !message) continue;
+      const target = this.findTarget(path);
+      if (target) this.setTargetError(target, message);
+      items.push({ target, message });
+    }
+    // In form order, fields without a place on the form last.
+    items.sort((a, b) => {
+      if (!a.target || !b.target) return (a.target ? 0 : 1) - (b.target ? 0 : 1);
+      return a.target.wrap.compareDocumentPosition(b.target.wrap) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+    });
+    const list = items.length
+      ? el('ul', null, items.map(({ target, message }) => el('li', null, target
+        ? el('button', { type: 'button', class: 'linklike', on: { click: () => focusTarget(target) } }, `${target.getLabel()}: ${message}`)
+        : message)))
+      : null;
+    this.alerts.replaceChildren(el('div', { class: 'alert alert-error' },
+      el('h2', { class: 'alert-title' }, icon('alert'), el('span', { text: title })),
+      el('p', { text: 'กรุณาแก้ไขช่องที่มีข้อความสีแดง แล้วกดบันทึกอีกครั้ง' }),
+      list));
+    const first = items.find((x) => x.target);
+    if (first) focusTarget(first.target);
+    else this.alerts.focus();
+  }
+
+  /** The panel for 409 (exists, gone, conflict, format): the typed text stays on screen. */
+  conflictAlert(err, { level = 2, photo = false } = {}) {
+    const reload = el('button', { type: 'button', class: 'btn btn-primary' }, icon('refresh'), el('span', { text: LOAD_LATEST }));
+    reload.addEventListener('click', () => this.reloadLatest(err.code));
+    const advice = photo && err.code === 'conflict'
+      ? 'รูปที่คุณเลือกไว้ยังอยู่ กด “โหลดข้อมูลล่าสุด” แล้วติ๊กยืนยันสิทธิ์และกดอัปโหลดอีกครั้ง'
+      : {
+        // A new entry whose id is taken may be the editor's own, saved a moment ago.
+        exists: 'รายการรหัสนี้อาจเป็นรายการที่บันทึกไว้แล้ว กด “โหลดข้อมูลล่าสุด” เพื่อเปิดรายการนั้น ระบบจะแสดงช่องที่คุณพิมพ์ไว้ให้เทียบ ถ้าเป็นรายการใหม่อีกรายการ ให้เปลี่ยนรหัสแล้วกดบันทึกอีกครั้ง',
+        conflict: 'ข้อความที่คุณพิมพ์ไว้ยังอยู่ในฟอร์ม เมื่อกด “โหลดข้อมูลล่าสุด” ระบบจะแสดงช่องที่คุณแก้ไว้ให้คัดลอกไปใส่ใหม่',
+      }[err.code] || 'ข้อความที่คุณพิมพ์ไว้ยังอยู่ในฟอร์ม คัดลอกเก็บไว้ได้ก่อนกด “โหลดข้อมูลล่าสุด”';
+    return el('div', { class: 'alert alert-warn' },
+      el(`h${level}`, { class: 'alert-title' }, icon('alert'), el('span', { text: err.message })),
+      el('p', { text: advice }),
+      el('div', { class: 'alert-actions' }, reload));
+  }
+
+  /**
+   * Shows an API error in `container` (the form's, the delete section's or the photo section's).
+   * `level` is the heading level there; `photo` marks an upload, whose picked photo is kept.
+   */
+  showApiError(err, container, { level = 2, photo = false } = {}) {
+    err = asApiError(err);
+    if (err.code === 'session') return; // the session banner says what to do
+    if (err.code === 'network') {
+      // The answer was lost and the result is still unknown (callers check first when they can).
+      container.replaceChildren(el('div', { class: 'alert alert-warn' },
+        el(`h${level}`, { class: 'alert-title' }, icon('alert'), el('span', { text: UNKNOWN_TITLE })),
+        el('p', { text: UNKNOWN_TEXT })));
+      container.focus();
+      return;
+    }
+    if (err.status === 409) {
+      container.replaceChildren(this.conflictAlert(err, { level, photo }));
+      if (err.code === 'exists' && this.controls.id) {
+        this.setTargetError(this.controls.id.target, err.message);
+        focusTarget(this.controls.id.target);
+      } else {
+        container.focus();
+      }
+      return;
+    }
+    container.replaceChildren(errorAlert(err, { level }));
+    container.focus();
+  }
+
+  // ---- actions ----
+
+  onKeydown(event) {
+    if (event.key !== 'Enter' || event.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+    const t = event.target;
+    const oneLine = (t instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file'].includes(t.type)) ||
+      (t instanceof HTMLTextAreaElement && t.hasAttribute('data-single'));
+    if (!oneLine) return;
+    event.preventDefault(); // Enter moves on; it never saves (a save publishes)
+    focusNextField(this.form, t);
+  }
+
+  async save() {
+    if (blockedByWrite(this.saveBtn)) return;
+    this.clearErrors();
+    const values = this.collect();
+    const fields = this.validate(values);
+    if (Object.keys(fields).length) {
+      this.showErrors(fields);
+      return;
+    }
+    const item = this.payload(values);
+    const id = this.isCreate ? item.id : this.item.id;
+    const path = `/api/${this.kind}/${encodeURIComponent(id)}`;
+    const body = { baseHash: this.isCreate ? null : this.baseHash, item };
+    let res = null;
+    let retried = false;
+    await runWrite(this.saveBtn, 'กำลังบันทึก…', async () => {
+      try {
+        try {
+          res = await api('PUT', path, body);
+        } catch (err) {
+          if (!(err instanceof ApiError && err.code === 'network')) throw err;
+          // The answer was lost, so the save may have gone through. Sending the very same save
+          // again is safe: the server answers it with 200 and no second commit when it is
+          // already stored, and with 409 only when someone else changed the entry meanwhile.
+          await new Promise((resolve) => setTimeout(resolve, RETRY_PAUSE_MS));
+          retried = true;
+          res = await api('PUT', path, body);
+        }
+      } catch (err) {
+        err = asApiError(err);
+        if (err.code === 'network') this.resultUnknown = true;
+        if (err.code === 'invalid' && err.fields && Object.keys(err.fields).length) this.showErrors(err.fields, err.message);
+        else this.showApiError(err, this.alerts);
+      }
+    });
+    // Outside runWrite: the write is over, so the page may move on. "No change" after a lost
+    // answer, or for a new entry, means the earlier attempt stored it: that is a save.
+    if (res && !this.disposed) this.afterSave(res, { retried: retried || this.resultUnknown || this.isCreate });
+  }
+
+  /** `retried`: the save may have been stored by an earlier attempt; "no change" is then a save. */
+  afterSave(res, { retried = false } = {}) {
+    const item = isObject(res.item) && typeof res.item.id === 'string' ? res.item : null;
+    if (!item) {
+      // Saved, but the answer has no entry: show the list, fetched again.
+      state.data[this.kind] = null;
+      this.discarded = true;
+      navigate(`#/${this.kind}`, { skipGuard: true });
+      toast(SAVED_MESSAGE);
+      return;
+    }
+    upsertCached(this.kind, item);
+    const staged = this.photo ? this.photo.takeStaged() : null;
+    showForm(new FormView(this.kind, item, { staged }), `#/${this.kind}/edit/${encodeURIComponent(item.id)}`);
+    if (res.commitUrl === null && !retried) toast(UNCHANGED_MESSAGE, { kind: 'info' });
+    else toast(SAVED_MESSAGE, { href: publicPageUrl(this.kind, item) });
+  }
+
+  async remove(button) {
+    if (blockedByWrite(button)) return;
+    const name = this.cfg.nameOf(this.item);
+    const ok = await confirmDialog({
+      title: `ต้องการลบ “${name}” หรือไม่`,
+      message: this.cfg.deleteConfirm,
+      okLabel: 'ลบรายการนี้',
+      danger: true,
+    });
+    if (!ok) return;
+    this.deleteAlerts.replaceChildren();
+    const { kind } = this;
+    const { id } = this.item;
+    let deleted = false;
+    await runWrite(button, 'กำลังลบ…', async () => {
+      try {
+        await api('DELETE', `/api/${kind}/${encodeURIComponent(id)}`, { baseHash: this.baseHash });
+        deleted = true;
+      } catch (err) {
+        // The answer was lost: the entry may be gone already. The list says.
+        if (err instanceof ApiError && err.code === 'network') {
+          const items = await loadList(kind, { force: true }).catch(() => null);
+          if (items && !items.some((x) => x.id === id)) deleted = true;
+        }
+        if (!deleted) this.showApiError(err, this.deleteAlerts, { level: 3 });
+      }
+      if (deleted) {
+        removeCached(kind, id);
+        state.localPhotos.delete(id);
+      }
+    });
+    if (!deleted) return;
+    this.discarded = true;
+    if (state.form === this) await navigate(`#/${kind}`, { skipGuard: true });
+    toast(DELETED_MESSAGE, { href: publicListUrl(kind) });
+  }
+
+  /**
+   * "โหลดข้อมูลล่าสุด" after a 409: fetch again and redraw. The fields this editor changed (and
+   * only those: never the other editor's values) stay visible in a box to copy from. For a new
+   * entry whose id is taken (409 exists), the existing entry with that id opens instead: it may
+   * be the editor's own, saved a moment ago with its answer lost.
+   */
+  async reloadLatest(code) {
+    if (blockedByWrite()) return;
+    const changed = editorChanges(this.cfg.fields, this.cfg.inputKeys, this.initialValues, this.collect());
+    const typed = mergeTyped({ previousOf: this.previousOf, previousBase: this.previousBase }, changed, this.initialValues,
+      { isCreate: this.isCreate });
+    const wantedId = this.isCreate && this.controls.id ? this.controls.id.get().trim().toLowerCase() : null;
+    let items;
+    try {
+      items = await loadList(this.kind, { force: true });
+    } catch (err) {
+      this.showApiError(err, this.alerts);
+      return;
+    }
+    if (this.disposed) return;
+    const id = this.item ? this.item.id : wantedId;
+    const fresh = id ? items.find((x) => x.id === id) : null;
+    if (!fresh) {
+      // Deleted meanwhile: the list shows what is there now.
+      const moved = await navigate(`#/${this.kind}`);
+      if (moved && code === 'gone') toast(MESSAGES.gone, { kind: 'info' });
+      return;
+    }
+    const staged = this.photo ? this.photo.takeStaged() : null;
+    const view = new FormView(this.kind, fresh, { ...(typed || {}), staged });
+    showForm(view, `#/${this.kind}/edit/${encodeURIComponent(fresh.id)}`);
+    if (view.previousOpen) {
+      // The box "ช่องที่คุณแก้ไว้" says it itself. A toast would cover its lower part on a phone
+      // for seconds, so there is none (and an older one goes); screen readers hear it instead.
+      clearToasts();
+      announce(`${LOADED_LATEST} ช่องที่คุณแก้ไว้อยู่ในกล่องเหนือฟอร์ม`);
+    } else {
+      toast(LOADED_LATEST, { kind: 'info' });
+    }
+  }
+
+  /** A photo was uploaded or deleted: the entry changed, the typed text stays as it is. */
+  photoChanged(res, localUrl = null) {
+    const item = isObject(res.item) && this.item && res.item.id === this.item.id ? res.item : null;
+    if (!item) {
+      state.data.teachers = null;
+      return null;
+    }
+    this.item = item;
+    this.baseHash = item.hash;
+    upsertCached('teachers', item);
+    if (item.image && localUrl) state.localPhotos.set(item.id, { path: item.image, url: localUrl });
+    if (!item.image) state.localPhotos.delete(item.id);
+    return item;
+  }
+}
+
+function updateCounter(counter, value, spec) {
+  const length = (spec.type === 'paragraphs' ? cleanText(value) : cleanLine(value)).length;
+  if (length < spec.max * 0.8) {
+    counter.hidden = true;
+    return;
+  }
+  counter.hidden = false;
+  const over = length > spec.max;
+  counter.classList.toggle('is-over', over);
+  counter.textContent = over
+    ? `เกินกำหนด ${fmtNum(length - spec.max)} ตัวอักษร (ใส่ได้ไม่เกิน ${fmtNum(spec.max)})`
+    : `${fmtNum(length)} / ${fmtNum(spec.max)} ตัวอักษร`;
+}
+
+/** Focuses a field and scrolls its label and error into view (above the sticky save bar). */
+function focusTarget(target) {
+  const node = target.focusEl;
+  if (!node) return;
+  node.focus({ preventScroll: true });
+  (target.wrap || node).scrollIntoView({ block: 'nearest' });
+}
+
+/** Enter in a one-line field: the next field (or the save button after the last one). */
+function focusNextField(form, current) {
+  const fields = [];
+  for (const node of form.querySelectorAll('input, textarea, select')) {
+    if (node.disabled || node.type === 'hidden' || node.type === 'file' || node.closest('[hidden]')) continue;
+    if (node.type === 'radio') {
+      const group = [...form.querySelectorAll('input[type="radio"]')].filter((x) => x.name === node.name);
+      if ((group.find((x) => x.checked) || group[0]) !== node) continue;
+    }
+    fields.push(node);
+  }
+  const next = fields[fields.indexOf(current) + 1];
+  if (next) next.focus();
+  else form.querySelector('.btn-save')?.focus();
+}
+
+/* ======================================================================== 8. photos */
+
+class PhotoError extends Error {}
+
+/**
+ * Prepares a photo in the browser (DESIGN.md §11): draws it on a white canvas at most 800 px on the
+ * long side and exports JPEG at quality 0.85, then 0.75, 0.65, 0.55 until it is at most 500 KB.
+ * Resolves to { blob, url, width, height, size }; `url` is a blob: URL for the preview.
+ */
+async function preparePhoto(file) {
+  const typeOk = PHOTO_TYPES.includes(file.type) || (!file.type && /\.(jpe?g|png|webp)$/i.test(file.name || ''));
+  if (!typeOk) throw new PhotoError('รองรับเฉพาะไฟล์ JPG, PNG หรือ WebP กรุณาเลือกรูปใหม่');
+  if (file.size > PHOTO_MAX_INPUT_BYTES) throw new PhotoError('ไฟล์ใหญ่เกินไป กรุณาเลือกรูปที่เล็กกว่า 40 MB');
+  const source = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.addEventListener('load', resolve, { once: true });
+      img.addEventListener('error', reject, { once: true });
+      img.src = source;
+    }).catch(() => { throw new PhotoError('เปิดรูปนี้ไม่ได้ กรุณาลองรูปอื่น'); });
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    if (!w || !h) throw new PhotoError('เปิดรูปนี้ไม่ได้ กรุณาลองรูปอื่น');
+    const scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(w, h));
+    const width = Math.max(1, Math.round(w * scale));
+    const height = Math.max(1, Math.round(h * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new PhotoError('เบราว์เซอร์นี้ย่อรูปไม่ได้ กรุณาลองเบราว์เซอร์อื่น');
+    ctx.fillStyle = '#ffffff'; // transparent parts of PNG and WebP become white, not black
+    ctx.fillRect(0, 0, width, height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, width, height);
+    for (const quality of PHOTO_QUALITIES) {
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+      if (blob && blob.size <= PHOTO_MAX_BYTES) {
+        return { blob, url: URL.createObjectURL(blob), width, height, size: blob.size };
+      }
+    }
+    throw new PhotoError('รูปนี้ยังใหญ่เกิน 500 KB แม้ย่อแล้ว กรุณาเลือกรูปอื่น');
+  } finally {
+    URL.revokeObjectURL(source);
+  }
+}
+
+/** Standard base64 of a blob, without the data: prefix (the server decodes it strictly). */
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener('load', () => {
+      const text = String(reader.result);
+      resolve(text.slice(text.indexOf(',') + 1));
+    });
+    reader.addEventListener('error', () => reject(reader.error));
+    reader.readAsDataURL(blob);
+  });
+}
+
+const kilobytes = (bytes) => fmtNum(Math.max(1, Math.round(bytes / 1024)));
+
+/**
+ * The photo section of a teacher form: the current photo, a picker, a preview of the resized
+ * photo, the required rights tick and an optional note on the source, upload and delete.
+ * Uploading and deleting are their own commits; they keep the text the editor is typing.
+ */
+class PhotoPanel {
+  constructor(view, staged) {
+    this.view = view;
+    this.staged = staged || null; // the resized photo waiting for upload
+    this.rights = false;
+    this.note = '';
+    this.preparing = false;
+    this.errorTargets = {};
+    this.section = el('section', { class: 'panel', id: 'photo-section', 'aria-labelledby': 'photo-title' });
+  }
+
+  hasStaged() { return Boolean(this.staged); }
+
+  /** Hands the waiting photo to a redrawn form. */
+  takeStaged() {
+    const staged = this.staged;
+    this.staged = null;
+    return staged;
+  }
+
+  build() {
+    this.render();
+    return this.section;
+  }
+
+  focusSection() {
+    const heading = $('#photo-title', this.section);
+    if (!heading) return;
+    heading.scrollIntoView({ block: 'start' });
+    heading.focus({ preventScroll: true });
+  }
+
+  render() {
+    const item = this.view.item;
+    this.rightsErr = null; // set again by buildStep() when a photo waits for upload
+    this.rightsInput = null;
+    this.noteErr = null;
+    this.noteInput = null;
+    const title = el('h2', { class: 'section-title', id: 'photo-title', tabindex: '-1', text: 'รูปภาพ' });
+    if (!item) {
+      this.section.replaceChildren(title, el('p', { class: 'muted', text: 'บันทึกข้อมูลครั้งแรกก่อน แล้วจึงเพิ่มรูปได้' }));
+      return;
+    }
+    const name = KINDS.teachers.nameOf(item);
+    this.alerts = el('div', { class: 'panel-alerts', tabindex: '-1' });
+
+    // The current photo. One uploaded in this visit shows from memory: the site needs about 2 minutes.
+    const local = item.image ? state.localPhotos.get(item.id) : null;
+    const justUploaded = Boolean(local && local.path === item.image);
+    const frame = el('div', { class: 'photo-frame' });
+    const caption = el('p', { class: 'photo-caption', text: item.image ? 'รูปปัจจุบัน' : 'ยังไม่มีรูป' });
+    const src = teacherPhotoSrc(item);
+    if (src) {
+      const img = el('img', { src, alt: `รูปปัจจุบันของ${name}` });
+      img.addEventListener('error', () => {
+        img.replaceWith(lotus());
+        caption.textContent = 'ยังแสดงรูปจากเว็บไซต์ไม่ได้ในขณะนี้';
+      }, { once: true });
+      frame.append(img);
+    } else {
+      frame.append(lotus());
+    }
+    if (justUploaded) caption.textContent = 'รูปปัจจุบัน (บนเว็บไซต์จะเปลี่ยนภายในราว 2 นาที)';
+
+    // Picking a file.
+    const hintId = uid('hint');
+    this.fileErr = el('p', { class: 'field-error', id: uid('err'), hidden: true });
+    this.fileInput = el('input', { type: 'file', id: 'photo-file', class: 'file-input', accept: PHOTO_TYPES.join(','), 'aria-describedby': hintId });
+    this.fileInput.addEventListener('change', () => this.onPick());
+    const pickLabel = el('label', { for: 'photo-file', class: 'btn btn-secondary file-label' },
+      this.preparing
+        ? [el('span', { class: 'spinner', 'aria-hidden': 'true' }), el('span', { text: 'กำลังเตรียมรูป…' })]
+        : [icon('image'), el('span', { text: item.image ? 'เลือกรูปใหม่' : 'เลือกรูป' })]);
+    let deleteBtn = null;
+    if (item.image) {
+      deleteBtn = el('button', { type: 'button', class: 'btn btn-danger-outline', 'data-write': true }, icon('trash'), el('span', { text: 'ลบรูป' }));
+      deleteBtn.addEventListener('click', () => this.removePhoto(deleteBtn));
+    }
+
+    const parts = [title, this.alerts,
+      el('div', { class: 'photo-layout' },
+        el('div', null, frame, caption),
+        el('div', null,
+          el('p', { class: 'hint', id: hintId, text: 'ใช้ไฟล์ JPG, PNG หรือ WebP ระบบจะย่อรูปให้ด้านยาวไม่เกิน 800 พิกเซล และไม่เกิน 500 KB ก่อนอัปโหลด' }),
+          this.fileErr,
+          el('div', { class: 'photo-actions' }, this.fileInput, pickLabel, deleteBtn)))];
+    if (this.staged) parts.push(this.buildStep());
+    this.section.replaceChildren(...parts);
+    this.errorTargets = {
+      file: { el: this.fileErr, input: this.fileInput },
+      rights: this.rightsErr ? { el: this.rightsErr, input: this.rightsInput } : null,
+      note: this.noteErr ? { el: this.noteErr, input: this.noteInput } : null,
+    };
+  }
+
+  /** The resized photo, the rights tick, the source note and the upload button. */
+  buildStep() {
+    const staged = this.staged;
+    const rightsHint = uid('hint');
+    const noteHint = uid('hint');
+    this.rightsErr = el('p', { class: 'field-error', id: uid('err'), hidden: true });
+    this.rightsInput = el('input', { type: 'checkbox', id: 'photo-rights', checked: this.rights, 'aria-describedby': rightsHint });
+    this.rightsInput.addEventListener('change', () => {
+      this.rights = this.rightsInput.checked;
+      if (this.rights) this.clearError('rights');
+    });
+    this.noteErr = el('p', { class: 'field-error', id: uid('err'), hidden: true });
+    this.noteInput = el('input', {
+      type: 'text', id: 'photo-note', class: 'input', maxlength: PHOTO_NOTE_MAX, autocomplete: 'off',
+      enterkeyhint: 'done', value: this.note, 'aria-describedby': noteHint,
+    });
+    this.noteInput.addEventListener('input', () => {
+      this.note = this.noteInput.value;
+      this.clearError('note');
+    });
+    this.noteInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.isComposing) event.preventDefault(); // uploading is a button press only
+    });
+    const upload = el('button', { type: 'button', class: 'btn btn-primary', 'data-write': true }, icon('upload'), el('span', { text: 'อัปโหลดรูป' }));
+    upload.addEventListener('click', () => this.upload(upload));
+    const discard = el('button', { type: 'button', class: 'btn btn-ghost' }, 'ไม่ใช้รูปนี้');
+    discard.addEventListener('click', () => this.discard());
+    return el('div', { class: 'photo-step' },
+      el('h3', { class: 'photo-step-title', id: 'photo-step-title', tabindex: '-1', text: 'ตรวจรูปก่อนอัปโหลด' }),
+      el('div', { class: 'photo-frame is-preview' },
+        el('img', { src: staged.url, alt: 'รูปที่จะอัปโหลด', width: staged.width, height: staged.height })),
+      el('p', { class: 'photo-caption', text: `${fmtNum(staged.width)} × ${fmtNum(staged.height)} พิกเซล · ประมาณ ${kilobytes(staged.size)} KB` }),
+      el('div', { class: 'field sub-field' },
+        this.rightsErr,
+        el('label', { class: 'check', for: 'photo-rights' }, this.rightsInput,
+          el('span', null, el('span', { class: 'option-title', text: 'ชมรมมีสิทธิ์ใช้รูปนี้' }), el('span', { class: 'req', text: ' (จำเป็น)' }))),
+        el('p', { class: 'hint', id: rightsHint, text: 'ติ๊กเพื่อยืนยันว่าชมรมถ่ายรูปนี้เอง หรือได้รับอนุญาตจากเจ้าของรูปแล้ว' })),
+      el('div', { class: 'field' },
+        el('label', { class: 'label', for: 'photo-note', text: 'ที่มาของรูป (ไม่บังคับ)' }),
+        el('p', { class: 'hint', id: noteHint, text: 'เช่น ได้รับอนุญาตจากวัด… ข้อความนี้เก็บไว้ในบันทึกของระบบ ไม่แสดงบนเว็บไซต์' }),
+        this.noteErr,
+        this.noteInput),
+      el('div', { class: 'photo-actions' }, upload, discard));
+  }
+
+  showError(which, message) {
+    const target = this.errorTargets[which];
+    if (!target) return;
+    target.el.replaceChildren(icon('alert'), el('span', { text: message }));
+    target.el.hidden = false;
+    target.input.setAttribute('aria-invalid', 'true');
+    const describedBy = new Set((target.input.getAttribute('aria-describedby') || '').split(' ').filter(Boolean));
+    describedBy.add(target.el.id);
+    target.input.setAttribute('aria-describedby', [...describedBy].join(' '));
+    if (which === 'rights') target.input.closest('.check')?.classList.add('has-error');
+  }
+
+  clearError(which) {
+    const target = this.errorTargets[which];
+    if (!target || target.el.hidden) return;
+    target.el.hidden = true;
+    target.el.replaceChildren();
+    target.input.removeAttribute('aria-invalid');
+    const describedBy = (target.input.getAttribute('aria-describedby') || '').split(' ').filter((x) => x && x !== target.el.id);
+    if (describedBy.length) target.input.setAttribute('aria-describedby', describedBy.join(' '));
+    else target.input.removeAttribute('aria-describedby');
+    if (which === 'rights') target.input.closest('.check')?.classList.remove('has-error');
+  }
+
+  clearErrors() {
+    for (const which of ['file', 'rights', 'note']) this.clearError(which);
+    if (this.alerts) this.alerts.replaceChildren();
+  }
+
+  async onPick() {
+    const file = this.fileInput.files && this.fileInput.files[0];
+    if (!file || this.preparing) return;
+    this.preparing = true;
+    this.render();
+    let result = null;
+    let problem = null;
+    try {
+      result = await preparePhoto(file);
+    } catch (err) {
+      problem = err instanceof PhotoError ? err.message : 'เปิดรูปนี้ไม่ได้ กรุณาลองรูปอื่น';
+      if (!(err instanceof PhotoError)) console.error(err);
+    }
+    this.preparing = false;
+    if (this.view.disposed) {
+      if (result) URL.revokeObjectURL(result.url);
+      return;
+    }
+    if (result) {
+      if (this.staged) URL.revokeObjectURL(this.staged.url);
+      this.staged = result;
+      this.rights = false; // a new photo needs its own confirmation
+      this.note = '';
+    }
+    this.render();
+    if (problem) {
+      this.showError('file', problem);
+      this.fileInput.focus();
+      announce(problem, true);
+    } else {
+      $('#photo-step-title', this.section)?.focus();
+      announce('เตรียมรูปเรียบร้อย กรุณาตรวจดูรูปก่อนอัปโหลด');
+    }
+  }
+
+  discard() {
+    if (this.staged) URL.revokeObjectURL(this.staged.url);
+    this.staged = null;
+    this.rights = false;
+    this.note = '';
+    this.render();
+    this.fileInput.focus();
+    announce('ยกเลิกรูปที่เลือกแล้ว');
+  }
+
+  async upload(button) {
+    if (blockedByWrite(button)) return;
+    this.clearErrors();
+    if (!this.staged) {
+      this.showError('file', V.noPhoto);
+      this.fileInput.focus();
+      return;
+    }
+    if (!this.rightsInput.checked) {
+      this.showError('rights', V.rights);
+      this.rightsInput.focus();
+      return;
+    }
+    const note = cleanLine(this.noteInput.value);
+    if (note.length > PHOTO_NOTE_MAX) {
+      this.showError('note', V.tooLong(PHOTO_NOTE_MAX));
+      this.noteInput.focus();
+      return;
+    }
+    const staged = this.staged;
+    const { view } = this;
+    const id = view.item.id;
+    const imageBefore = view.item.image || null;
+    await runWrite(button, 'กำลังอัปโหลด…', async () => {
+      try {
+        const imageBase64 = await blobToBase64(staged.blob);
+        let res;
+        try {
+          res = await api('POST', `/api/teachers/${encodeURIComponent(id)}/photo`, {
+            baseHash: view.baseHash,
+            imageBase64,
+            rightsConfirmed: true,
+            rightsNote: note,
+          });
+        } catch (err) {
+          // The answer was lost: if the entry now has a new photo file, the upload went through.
+          const fresh = err instanceof ApiError && err.code === 'network' ? await freshEntry('teachers', id) : null;
+          if (!fresh || !fresh.image || fresh.image === imageBefore) throw err;
+          res = { item: fresh, commitUrl: '' };
+        }
+        if (this.staged === staged) this.staged = null;
+        this.rights = false;
+        this.note = '';
+        const item = view.photoChanged(res, staged.url);
+        if (!view.disposed) {
+          this.render();
+          this.focusSection();
+        }
+        toast(res.commitUrl === null ? UNCHANGED_MESSAGE : SAVED_MESSAGE, {
+          kind: res.commitUrl === null ? 'info' : 'success',
+          href: item ? publicPageUrl('teachers', item) : null,
+        });
+      } catch (err) {
+        if (!view.disposed) this.showUploadError(err);
+      }
+    });
+  }
+
+  showUploadError(err) {
+    err = asApiError(err);
+    if (err.code === 'session') return;
+    if (err.code === 'invalid' && err.fields && Object.keys(err.fields).length) {
+      const fields = err.fields;
+      const known = { image: 'file', rightsConfirmed: 'rights', rightsNote: 'note' };
+      let focusOn = null;
+      for (const [key, which] of Object.entries(known)) {
+        if (typeof fields[key] === 'string' && this.errorTargets[which]) {
+          this.showError(which, fields[key]);
+          focusOn = focusOn || this.errorTargets[which].input;
+        }
+      }
+      const others = Object.entries(fields).filter(([key, msg]) => !(key in known) && typeof msg === 'string').map(([, msg]) => msg);
+      this.alerts.replaceChildren(el('div', { class: 'alert alert-error' },
+        el('h3', { class: 'alert-title' }, icon('alert'), el('span', { text: err.message })),
+        others.length ? el('ul', null, others.map((msg) => el('li', { text: msg }))) : null));
+      if (focusOn) focusOn.focus();
+      else this.alerts.focus();
+      return;
+    }
+    this.view.showApiError(err, this.alerts, { level: 3, photo: true });
+  }
+
+  async removePhoto(button) {
+    if (blockedByWrite(button)) return;
+    const { view } = this;
+    const name = KINDS.teachers.nameOf(view.item);
+    const ok = await confirmDialog({
+      title: `ต้องการลบรูปของ “${name}” หรือไม่`,
+      message: 'รูปนี้จะหายจากเว็บไซต์ภายในราว 2 นาที',
+      okLabel: 'ลบรูป',
+      danger: true,
+    });
+    if (!ok) return;
+    this.clearErrors();
+    const id = view.item.id;
+    await runWrite(button, 'กำลังลบรูป…', async () => {
+      try {
+        let res;
+        try {
+          res = await api('DELETE', `/api/teachers/${encodeURIComponent(id)}/photo`, { baseHash: view.baseHash });
+        } catch (err) {
+          // The answer was lost: if the entry has no photo now, the delete went through.
+          const fresh = err instanceof ApiError && err.code === 'network' ? await freshEntry('teachers', id) : null;
+          if (!fresh || fresh.image) throw err;
+          res = { item: fresh, commitUrl: '' };
+        }
+        const item = view.photoChanged(res);
+        if (!view.disposed) {
+          this.render();
+          this.focusSection();
+        }
+        toast(res.commitUrl === null ? 'รูปนี้ถูกลบไปแล้ว' : DELETED_MESSAGE, {
+          kind: res.commitUrl === null ? 'info' : 'success',
+          href: item ? publicPageUrl('teachers', item) : null,
+        });
+      } catch (err) {
+        if (!view.disposed) this.view.showApiError(err, this.alerts, { level: 3 });
+      }
+    });
+  }
+}
+
+/* ======================================================================== 9. start-up */
+
+function cleanSiteUrl(value) {
+  const url = safeHttpUrl(value);
+  return url ? url.replace(/\/+$/, '') : '';
+}
+
+async function start() {
+  let session;
+  try {
+    session = await api('GET', '/api/session');
+  } catch (err) {
+    showFatal(asApiError(err));
+    return;
+  }
+  state.email = typeof session.email === 'string' ? session.email : '';
+  state.siteUrl = cleanSiteUrl(session.siteUrl);
+  if (state.email) {
+    $('#who-email').textContent = state.email;
+    $('#who').hidden = false;
+  }
+  if (state.siteUrl) {
+    const site = $('#site-link');
+    site.href = `${state.siteUrl}/`;
+    site.hidden = false;
+  }
+  $('#tabs').hidden = false;
+  await render(window.location.hash, { initial: true });
+}
+
+function boot() {
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  const dialog = $('#dialog');
+  $('#dialog-ok').addEventListener('click', () => settleDialog(true));
+  $('#dialog-cancel').addEventListener('click', () => settleDialog(false));
+  // Escape closes the dialog natively. The close event is queued, so it is ignored when a newer
+  // question has already reopened the dialog.
+  dialog.addEventListener('close', () => {
+    if (!dialog.open && dialogState.resolve) settleDialog(false);
+  });
+  $('#session-reload').addEventListener('click', reloadPage);
+  document.addEventListener('click', onDocumentClick);
+  document.addEventListener('focusin', dismissToastOnFieldFocus);
+  window.addEventListener('hashchange', onHashChange);
+  window.addEventListener('beforeunload', onBeforeUnload);
+  start();
+}
+
+boot();

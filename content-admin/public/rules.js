@@ -1,0 +1,361 @@
+/*
+ * Rules shared by the Worker (src/validate.js) and the editor UI (public/app.js and
+ * public/form-diff.js), so both read, refuse and keep the same input, with the same Thai message
+ * (DESIGN.md §7):
+ *   - cleanLine(raw), cleanText(raw)  the Worker's string normalization, for a single-line field
+ *                                  and for a multi-paragraph field (bioText, teachingText): the UI
+ *                                  measures, compares and checks the text the Worker would store;
+ *   - urlProblem(text)             an https link that the public site can use exactly as typed;
+ *   - secretProblem(text)          text that looks like a password, key or token (also an Azure
+ *                                  SAS link or token, or an Azure connection-string key), with a
+ *                                  message that names the part to remove. Everything an editor
+ *                                  saves is published in a public repository, whose secret scan
+ *                                  (backend/tools/check-all.mjs SECRET_PATTERNS) must stay clean;
+ *   - textToParagraphs(text), paragraphsSecretProblem(text)
+ *                                  the HTML the Worker stores for a bio or teaching (src/text.js
+ *                                  re-exports it), and the secret check of a changed bio or
+ *                                  teaching, as typed and as that HTML;
+ *   - reservedIdProblem(id, kind)  an article id that academic.html already uses for an element.
+ * Plain ES2022 with no DOM, Node or Workers APIs: the UI loads this file as /rules.js and the
+ * Worker bundles it. No lookbehind assertions: Safari before 16.4 cannot parse them, and the UI
+ * must still load there. Never write a real or realistic secret into this file or its tests:
+ * test values are built at run time from pieces.
+ * Invisible characters are always written as \u{…} escapes, never raw, in this file.
+ */
+
+export const URL_MAX = 2000;
+
+export const RULE_MESSAGES = Object.freeze({
+  url: 'กรุณาใส่ลิงก์เต็มที่ขึ้นต้นด้วย https://',
+  urlSlashes: 'หลัง https: ต้องมีเครื่องหมาย / สองตัวพอดี กรุณาลบ / ที่เกินมาออก',
+  urlChars: 'ลิงก์มีช่องว่างหรือเครื่องหมายที่ใช้ในลิงก์ไม่ได้',
+  urlCredentials: 'ลิงก์ต้องไม่มีชื่อผู้ใช้หรือรหัสผ่าน',
+  urlTooLong: 'ลิงก์ยาวเกิน 2,000 ตัวอักษร',
+  idReserved: 'รหัสนี้ตรงกับชื่อที่หน้าเว็บใช้อยู่แล้ว กรุณาตั้งรหัสอื่น',
+});
+
+/**
+ * The Thai message for a value with a secret-looking part, naming that part, for example
+ * 'ลิงก์นี้มีส่วนที่ดูเหมือนรหัสลับ (key=) กรุณาลบส่วนนั้นออกก่อนบันทึก'. `isLink` says
+ * whether the whole value is one link ("ลิงก์นี้") or a text ("ข้อความนี้").
+ */
+export function secretMessage(part, isLink = false) {
+  return `${isLink ? 'ลิงก์นี้' : 'ข้อความนี้'}มีส่วนที่ดูเหมือนรหัสลับ (${part}) กรุณาลบส่วนนั้นออกก่อนบันทึก`;
+}
+
+// ---------------------------------------------------------------- normalization
+
+const REPLACEMENT = '\u{FFFD}';
+// With the u flag a valid surrogate pair is one code point, so only an unpaired half matches.
+const LONE_SURROGATE = /[\u{D800}-\u{DFFF}]/gu;
+// U+202A-U+202E (embeddings and overrides) and U+2066-U+2069 (isolates).
+const BIDI_CONTROLS = /[\u{202A}-\u{202E}\u{2066}-\u{2069}]/gu;
+// C0 controls, DEL, C1 controls, and U+FEFF (a byte-order mark pasted into the middle of text).
+const LINE_CONTROLS = /[\u{0}-\u{1F}\u{7F}-\u{9F}\u{FEFF}]/gu;
+const TEXT_CONTROLS = /[\u{0}-\u{9}\u{B}-\u{1F}\u{7F}-\u{9F}\u{FEFF}]/gu; // the same, keeping \n
+// Line breaks and tabs: tab, LF, VT, FF, CR, NEL (U+0085), U+2028, U+2029.
+const BREAKS_AND_TABS = /[\t\n\v\f\r\u{85}\u{2028}\u{2029}]/gu;
+// In a multi-paragraph field CRLF, CR, NEL and U+2028 end a line, and U+2029 ends a paragraph.
+const LINE_ENDS = /\r\n?|\u{85}|\u{2028}/gu;
+const PARAGRAPH_ENDS = /\u{2029}/gu;
+
+/**
+ * A single-line field, as the Worker stores it. Line breaks and tabs count as spaces (so pasted
+ * words never run together), the other controls and the bidi controls are removed, unpaired
+ * surrogates become U+FFFD, the result is NFC, and whitespace runs collapse to one space.
+ * Any value is read as String(value); null and undefined as "".
+ */
+export function cleanLine(raw) {
+  return String(raw ?? '')
+    .replace(LONE_SURROGATE, REPLACEMENT)
+    .replace(BREAKS_AND_TABS, ' ')
+    .replace(LINE_CONTROLS, '')
+    .replace(BIDI_CONTROLS, '')
+    .normalize('NFC')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * A multi-paragraph field (bioText, teachingText), as the Worker reads it: the same, but line
+ * breaks are kept as \n (U+2029 as a blank line) and whitespace runs are kept.
+ */
+export function cleanText(raw) {
+  return String(raw ?? '')
+    .replace(LONE_SURROGATE, REPLACEMENT)
+    .replace(LINE_ENDS, '\n')
+    .replace(PARAGRAPH_ENDS, '\n\n')
+    .replace(/[\t\v\f]/g, ' ')
+    .replace(TEXT_CONTROLS, '')
+    .replace(BIDI_CONTROLS, '')
+    .normalize('NFC')
+    .trim();
+}
+
+// ---------------------------------------------------------------- links
+
+/**
+ * A Thai message for a link the site cannot use, or null when it is fine. The link must start
+ * with "https://" exactly as typed: new URL() would quietly read "https:/host" or "https:host"
+ * as "https://host", but the browser resolves such an href against the page instead, so it
+ * would point into kammathanclub.com. Exactly two slashes follow "https:" ("https:///host"
+ * reaches the host, but it is a typing slip, with its own message), no backslash anywhere, no
+ * user name or password, at most 2,000 characters.
+ */
+export function urlProblem(text) {
+  const s = String(text ?? '');
+  if (s.length > URL_MAX) return RULE_MESSAGES.urlTooLong;
+  if (/[\s"<>`\\]/.test(s)) return RULE_MESSAGES.urlChars;
+  if (!/^https:\/\//i.test(s)) return RULE_MESSAGES.url;
+  if (/^https:\/{3}/i.test(s)) return RULE_MESSAGES.urlSlashes;
+  let url;
+  try {
+    url = new URL(s);
+  } catch {
+    return RULE_MESSAGES.url;
+  }
+  if (url.protocol !== 'https:' || !url.hostname) return RULE_MESSAGES.url;
+  if (url.username || url.password) return RULE_MESSAGES.urlCredentials;
+  return null;
+}
+
+// ---------------------------------------------------------------- secrets
+
+/*
+ * The board's secret scan (backend/tools/check-all.mjs, SECRET_PATTERNS), pattern for pattern,
+ * plus two stricter forms: a private-key header on its own, and the service-account markers.
+ * A value is checked as typed, URL-decoded, and as JSON text (the content files are JSON, so a
+ * line break becomes the two characters \n there, which the board's private-key pattern reads).
+ */
+const SECRET_PATTERNS = Object.freeze([
+  /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----(?:\\[rn]|[\r\n\t ])+[A-Za-z0-9+/=]{40,}/,
+  /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/,
+  /"private_key_id"\s*:\s*"[0-9a-f]{40}"/,
+  /"type"\s*:\s*"service_account"/,
+  /"private_key"\s*:/,
+  /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b/,
+  /\bya29\.[0-9A-Za-z_-]{30,}/,
+  /\b1\/\/0[0-9A-Za-z_-]{30,}/,
+  /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
+  /\bxox[abposr]-[0-9A-Za-z-]{10,}/,
+  /\b[rs]k_live_[0-9A-Za-z]{20,}/,
+  /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}/,
+  /\b(?:LINE_CHANNEL_SECRET|LOG_HMAC_KEYS?_OLD|LOG_HMAC_KEY|APP_SECRET|SVC_PASSWORD|CLOUDFLARE_API_TOKEN)\s*[=:]\s*["']?[A-Za-z0-9_+/=-]{20,}/,
+]);
+
+/** A query or fragment parameter "name=" inside a link (also inside a longer text). */
+const PARAM = /[?&#;]\s*([^\s=?&#;]{1,200})\s*=/g;
+
+/**
+ * Parameter names (lower case) that carry a credential: key, apikey, api_key, x-api-key, token,
+ * access_token, auth, signature, x-amz-signature, x-goog-signature, x-amz-credential, password,
+ * secret, client_secret and the like, and a name that ends in "sig" after "-", "_" or "."
+ * (api_sig). The bare name "sig" is fine: ordinary Google Books links carry one
+ * (books?id=…&ots=…&sig=…&hl=th), unless it signs an Azure SAS link (below). Names that merely
+ * contain such a word (keywords, authuser, resourcekey) are fine too.
+ */
+const SECRET_PARAM_NAME =
+  /^(?:(?:[a-z0-9]+[-_.])*(?:key|apikey|token|secret|password|passwd|pwd|auth|signature|credential|credentials)|(?:[a-z0-9]+[-_.])+sig)$/;
+
+/*
+ * The key of an Azure connection string, in any case: "AccountKey=" (Storage:
+ * "…;AccountName=…;AccountKey=…;EndpointSuffix=…") and "SharedAccessKey=" (Service Bus and Event
+ * Hubs: "…;SharedAccessKeyName=…;SharedAccessKey=…"). It follows ";" (or "?", "&", "#"),
+ * whitespace, or the start of the text, where a copied connection string or a part of it begins.
+ * The names beside them (AccountName, SharedAccessKeyName) are fine.
+ */
+// No \s* after the boundary: whitespace before the name is itself a boundary character, and a \s*
+// there made the scan quadratic in the length of a whitespace run.
+const CONNECTION_KEY = /(?:^|[?&#;\s])(accountkey|sharedaccesskey)\s*=/i;
+
+/*
+ * A bare "sig" is also the signature of an Azure shared access signature (SAS), and a SAS link
+ * grants access to the storage account. It counts as one in a link to an Azure Storage host, or
+ * next to another SAS parameter: sv, ss, srt, sp, se, st, spr, sip, sr, si, or the skn of a
+ * Service Bus or Event Hubs SAS. Google Books links carry none of these.
+ */
+const SAS_PARAMS = new Set(['sv', 'ss', 'srt', 'sp', 'se', 'st', 'spr', 'sip', 'sr', 'si', 'skn']);
+/*
+ * A Service Bus or Event Hubs SAS token reads "SharedAccessSignature sig=…&se=…&skn=…&sr=…" (its
+ * parameters in any order), and a storage connection string holds its SAS as
+ * "SharedAccessSignature=sv=…&sig=…". There the first parameter has no "?", "&", "#" or ";"
+ * before it, so for the SAS rule a parameter name also begins at the start of a
+ * whitespace-separated piece (after any opening quotes or brackets) and right after the word
+ * SharedAccessSignature (which SAS_WORD turns into "&").
+ */
+const SAS_WORD = /sharedaccesssignature[=:+]?/gi;
+const SAS_PIECE_PARAM = /(?:^["'(<[{]*|[?&#;])([^\s=?&#;]{1,200})=/g;
+// Azure Storage hosts: the global cloud (with its DNS zone endpoints), China, US Government, Germany.
+const AZURE_STORAGE_HOST =
+  /(?:^|\.)(?:core\.windows\.net|storage\.azure\.net|core\.chinacloudapi\.cn|core\.usgovcloudapi\.net|core\.cloudapi\.de)$/;
+// The start of a link and its authority (user, host and port), which ends at / \ ? or #. Like the
+// URL parser, any number of slashes or backslashes may come between the scheme and the host:
+// new URL() and a browser read "https:///host/…" and "https:\\host/…" as a link to "host".
+const LINK_AUTHORITY = /https?:[\/\\]*([^\/\\?#]*)/gi;
+
+/** The longest piece of a match a message quotes; a parameter name keeps its end (…-api-key). */
+const PART_MAX = 16;
+const NAME_MAX = 40;
+
+/** URL-decodes as much as possible; never throws. */
+function decodeLoosely(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text.replace(/%([0-7][0-9A-Fa-f])/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+  }
+}
+
+/** A parameter name as written, in the form it is compared in: decoded, lower case, no "[]". */
+function paramKey(name) {
+  return decodeLoosely(name).trim().toLowerCase().replace(/\[\]$/, '');
+}
+
+/**
+ * The first credential parameter name in `text`, as written there, or null: a link parameter
+ * (SECRET_PARAM_NAME), else the key of an Azure connection string (CONNECTION_KEY).
+ */
+function secretParam(text) {
+  for (const match of text.matchAll(PARAM)) {
+    const name = match[1].trim();
+    if (SECRET_PARAM_NAME.test(paramKey(name))) return name;
+  }
+  const key = CONNECTION_KEY.exec(text);
+  return key ? key[1] : null;
+}
+
+/**
+ * The host names of the links in `piece`, as a browser reads them: lower case, percent escapes
+ * and full-width dots resolved, without a trailing dot.
+ */
+function linkHosts(piece) {
+  const hosts = [];
+  for (const match of piece.matchAll(LINK_AUTHORITY)) {
+    try {
+      hosts.push(new URL(`https://${match[1]}/`).hostname.replace(/\.+$/, ''));
+    } catch {
+      // Not a host name: no link to an Azure Storage host here.
+    }
+  }
+  return hosts;
+}
+
+/**
+ * The "sig" parameter name of an Azure SAS link or token in `text`, as written there, or null. A
+ * link holds no whitespace, so each whitespace-separated piece is looked at on its own: a Google
+ * Books link stays fine next to another link that has an "sp" of its own.
+ */
+function sasSignature(text) {
+  if (!/sig|%/i.test(text)) return null; // no parameter here can read "sig"
+  for (const piece of text.split(/\s+/)) {
+    let sig = null;
+    let sasParam = false;
+    for (const match of piece.replace(SAS_WORD, '&').matchAll(SAS_PIECE_PARAM)) {
+      const name = match[1];
+      const key = paramKey(name);
+      if (key === 'sig') sig ??= name;
+      else if (SAS_PARAMS.has(key)) sasParam = true;
+    }
+    if (sig !== null && (sasParam || linkHosts(piece).some((host) => AZURE_STORAGE_HOST.test(host)))) return sig;
+  }
+  return null;
+}
+
+/**
+ * The part of `text` that looks like a secret, as the editor can find it there: the start of a
+ * key, token or key block ("ghp_Ab1Cd2…"), a link parameter ("key=", or the "sig=" of an Azure
+ * SAS link or token), or the key of an Azure connection string ("AccountKey="). null when there
+ * is none.
+ */
+export function findSecret(text) {
+  if (typeof text !== 'string' || text === '') return null;
+  const decoded = decodeLoosely(text);
+  const forms = new Set([text, decoded, JSON.stringify(text), JSON.stringify(decoded)]);
+  for (const form of forms) {
+    for (const pattern of SECRET_PATTERNS) {
+      const match = pattern.exec(form);
+      if (!match) continue;
+      const part = match[0].replace(/\s+/g, ' ');
+      return part.length > PART_MAX ? `${part.slice(0, PART_MAX)}…` : part;
+    }
+  }
+  const name = secretParam(text) ?? (decoded !== text ? secretParam(decoded) : null) ??
+    sasSignature(text) ?? (decoded !== text ? sasSignature(decoded) : null);
+  if (name === null) return null;
+  return `${name.length > NAME_MAX ? `…${name.slice(1 - NAME_MAX)}` : name}=`;
+}
+
+/** True when `text` holds something shaped like a secret (see above). */
+export function hasSecret(text) {
+  return findSecret(text) !== null;
+}
+
+/** The Thai field message for text that looks like a secret, naming the part to remove, or null. */
+export function secretProblem(text) {
+  const part = findSecret(text);
+  if (part === null) return null;
+  return secretMessage(part, /^https?:\/\/\S+$/i.test(text.trim()));
+}
+
+// ---------------------------------------------------------------- paragraphs (bio, teaching)
+
+const HTML_ESCAPES = Object.freeze({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' });
+
+/** Escapes & < > " ' exactly like the site's own esc() in js/main.js. */
+export function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
+}
+
+/** A blank line: a newline, then one or more lines holding only spaces or tabs. */
+const BLANK_LINES = /\n(?:[^\S\n]*\n)+/;
+
+/**
+ * Text with blank lines between paragraphs -> "<p>…</p>\n<p>…</p>": the HTML the Worker stores in
+ * bio and teaching (DESIGN.md §9; src/text.js re-exports this function). CRLF, CR and U+2028
+ * (line separator) become \n and U+2029 (paragraph separator) a blank line; inner single newlines
+ * become spaces, every paragraph is escaped, and empty text gives "".
+ */
+export function textToParagraphs(text) {
+  if (text == null) return '';
+  if (typeof text !== 'string') throw new TypeError('textToParagraphs expects a string');
+  return text
+    .replace(/\r\n?|\u{2028}/gu, '\n')
+    .replace(/\u{2029}/gu, '\n\n')
+    .split(BLANK_LINES)
+    .map((block) => block.split('\n').map((line) => line.trim()).filter(Boolean).join(' '))
+    .filter(Boolean)
+    .map((paragraph) => '<p>' + escapeHtml(paragraph) + '</p>')
+    .join('\n');
+}
+
+/**
+ * The secret message for a changed bio or teaching (the text as cleanText reads it), or null. It
+ * is checked as typed and as the HTML that would be stored (textToParagraphs). In that HTML
+ * ' " < > and & become entities that end in ";", so a name right after one of them reads as a
+ * parameter there: "ท่านว่า 'token=…'" is stored as "ท่านว่า &#39;token=…". The Worker
+ * (src/validate.js) and the editor UI both call this, so they refuse the same text with the same
+ * message.
+ */
+export function paragraphsSecretProblem(text) {
+  const value = String(text ?? '');
+  return secretProblem(value) || secretProblem(textToParagraphs(value));
+}
+
+// ---------------------------------------------------------------- ids
+
+/**
+ * Element ids of academic.html: an article is rendered as <article id="<its id>">, so its id
+ * must not repeat one of these (main.js finds its toast by id, the skip link jumps to #main,
+ * and each card's heading is "paper-<n>-title").
+ */
+const PAGE_IDS = Object.freeze({
+  academic: new Set(['main', 'site-header', 'site-footer', 'site-nav', 'site-toast', 'academic-list']),
+});
+const GENERATED_IDS = Object.freeze({ academic: /^paper-\d+-title$/ });
+
+/** The Thai message when a new entry's id is one the public page uses itself, or null. */
+export function reservedIdProblem(id, kind) {
+  if (!Object.hasOwn(PAGE_IDS, kind) || typeof id !== 'string') return null;
+  return PAGE_IDS[kind].has(id) || GENERATED_IDS[kind].test(id) ? RULE_MESSAGES.idReserved : null;
+}
