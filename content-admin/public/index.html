@@ -7,8 +7,8 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   <title>ระบบผู้ดูแลเนื้อหา · ชมรมญาติธรรม พุทธธรรมกรรมฐาน</title>
-  <!-- A data: icon, so the browser never asks the Worker for /favicon.ico (img-src allows data:). -->
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='24' fill='%231F3D2B'/%3E%3Cpath fill='%23D9C28F' d='M24 10c4 4.6 6 9.4 6 14s-2.4 8.4-6 11c-3.6-2.6-6-6.4-6-11s2-9.4 6-14z'/%3E%3Cpath fill='%23B8975A' d='M22.6 35.2C16.4 34.8 11.4 31 9.6 24.2c5.2-.2 9.4 2.1 12 6zM25.4 35.2c6.2-.4 11.2-4.2 13-11-5.2-.2-9.4 2.1-12 6z'/%3E%3Cpath fill='none' stroke='%23D9C28F' stroke-width='2' stroke-linecap='round' d='M14 38.5h20'/%3E%3C/svg%3E">
+  <!-- The club's own emblem (a copy of the site's assets/favicon.svg), served from this Worker's assets. -->
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/app.css">
   <script type="module" src="/app.js"></script>
 </head>
@@ -18,12 +18,8 @@
   <header class="app-header">
     <div class="wrap header-inner">
       <div class="brand">
-        <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
-          <circle cx="24" cy="24" r="23" fill="#1F3D2B" stroke="#B8975A" stroke-width="1.5"/>
-          <path fill="#D9C28F" d="M24 10c4 4.6 6 9.4 6 14s-2.4 8.4-6 11c-3.6-2.6-6-6.4-6-11s2-9.4 6-14z"/>
-          <path fill="#B8975A" d="M22.6 35.2C16.4 34.8 11.4 31 9.6 24.2c5.2-.2 9.4 2.1 12 6zM25.4 35.2c6.2-.4 11.2-4.2 13-11-5.2-.2-9.4 2.1-12 6z"/>
-          <path fill="none" stroke="#D9C28F" stroke-width="2" stroke-linecap="round" d="M14 38.5h20"/>
-        </svg>
+        <!-- The club's emblem, the same as on kammathanclub.com (assets/images/logo.png at 96 px). -->
+        <img class="brand-mark" src="/logo.png" alt="" width="46" height="46" decoding="async">
         <div class="brand-text">
           <span class="brand-title">ระบบผู้ดูแลเนื้อหา</span>
           <span class="brand-sub">ชมรมญาติธรรม พุทธธรรมกรรมฐาน</span>

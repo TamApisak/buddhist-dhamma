@@ -167,7 +167,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 }
 
 .brand { display: flex; align-items: center; gap: .7rem; min-width: 0; }
-.brand-mark { width: 46px; height: 46px; flex: none; }
+.brand-mark { width: 46px; height: 46px; flex: none; object-fit: contain; }
 .brand-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
 .brand-title { font-family: var(--font-head); font-weight: 700; font-size: 1.15rem; color: var(--ivory-2); }
 .brand-sub { font-size: .85rem; color: var(--gold-300); }
