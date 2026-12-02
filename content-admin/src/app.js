@@ -23,7 +23,7 @@
 import { KINDS, parseContentFile, serializeContentFile, entryHash, orderKeys } from './codec.js';
 import { paragraphsToText } from './text.js';
 import { validateTeacher, validateAcademic, validateId } from './validate.js';
-import { createRepoClient } from './github.js';
+import { createRepoClient, GitHubError } from './github.js';
 import { createAccessVerifier, normalizeTeamDomain, parseEditorEmails } from './auth.js';
 import {
   ApiError,
@@ -683,7 +683,13 @@ export function createApp({ env = {}, fetchImpl, now = () => Date.now(), verifie
   async function failure(err, isApi, page) {
     const known = toApiError(err);
     if (!known) logInternal(err);
-    else if (known.code.startsWith('github_') || known.code === 'busy') console.warn('content-admin: GitHub error', known.code);
+    else if (known.code.startsWith('github_') || known.code === 'busy') {
+      // The GitHubError message names the method, the API path and GitHub's status and error text
+      // (for example "GitHub answered 401 (Bad credentials)") or the setting that is invalid. It never
+      // holds the token, an email or a request body, and the administrator needs it to fix the setup.
+      const detail = err instanceof GitHubError ? ` ${String(err.message).slice(0, 300)}` : '';
+      console.warn('content-admin: GitHub error', known.code + detail);
+    }
     const code = known ? known.code : 'internal';
     return isApi ? errorResponse(code, known && known.fields) : uiErrorResponse(code, page);
   }
