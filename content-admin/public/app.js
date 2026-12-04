@@ -75,11 +75,11 @@ const MESSAGES = Object.freeze({
 /** Codes for an error response without a JSON body (for example a proxy page). */
 const STATUS_CODES = Object.freeze({ 400: 'invalid', 404: 'not_found', 409: 'conflict', 413: 'too_large', 429: 'rate_limited' });
 
-const SAVED_MESSAGE = 'บันทึกแล้ว เว็บไซต์จะอัปเดตภายในราว 2 นาที';
+const SAVED_MESSAGE = 'บันทึกแล้ว เว็บไซต์จะอัปเดตภายในราว 2–10 นาที';
 const UNCHANGED_MESSAGE = 'ไม่มีการเปลี่ยนแปลง ข้อมูลบนเว็บไซต์ยังเหมือนเดิม';
-const DELETED_MESSAGE = 'ลบแล้ว เว็บไซต์จะอัปเดตภายในราว 2 นาที';
+const DELETED_MESSAGE = 'ลบแล้ว เว็บไซต์จะอัปเดตภายในราว 2–10 นาที';
 const BUSY_MESSAGE = 'กำลังบันทึก กรุณารอสักครู่';
-const PUBLISH_NOTE = 'เมื่อกดบันทึก ข้อมูลจะเผยแพร่เลยโดยไม่มีขั้นตรวจ หน้าเว็บจะเปลี่ยนภายในราว 2 นาที';
+const PUBLISH_NOTE = 'เมื่อกดบันทึก ข้อมูลจะเผยแพร่เลยโดยไม่มีขั้นตรวจ หน้าเว็บจะเปลี่ยนภายในราว 2–10 นาที';
 // A write whose answer was lost twice: it may or may not have been saved.
 const UNKNOWN_TITLE = 'ยังไม่ทราบว่าบันทึกสำเร็จหรือไม่';
 const UNKNOWN_TEXT = 'การเชื่อมต่อขาดหายระหว่างบันทึก ข้อความที่พิมพ์ไว้ยังอยู่ในหน้านี้ ตรวจการเชื่อมต่ออินเทอร์เน็ตแล้วลองอีกครั้ง ถ้าครั้งก่อนบันทึกสำเร็จแล้ว ระบบจะไม่บันทึกซ้ำ';
@@ -207,7 +207,7 @@ const KINDS = {
     backLabel: 'กลับไปรายการครูบาอาจารย์',
     emptyText: 'ยังไม่มีรายการ กด “เพิ่มครูบาอาจารย์” เพื่อเริ่ม',
     deleteText: 'ลบประวัตินี้ออกจากเว็บไซต์ทั้งรายการ รวมทั้งรูป (ถ้ามี)',
-    deleteConfirm: 'ประวัติและรูปของรายการนี้จะหายจากเว็บไซต์ภายในราว 2 นาที ถ้าลบผิด ต้องให้ผู้ดูแลระบบช่วยกู้คืน',
+    deleteConfirm: 'ประวัติและรูปของรายการนี้จะหายจากเว็บไซต์ภายในราว 2–10 นาที ถ้าลบผิด ต้องให้ผู้ดูแลระบบช่วยกู้คืน',
     fields: TEACHER_FIELDS,
     sections: [
       { title: 'ข้อมูลหลัก', fields: ['id', 'name', 'fullName', 'role', 'status', 'summary'] },
@@ -229,7 +229,7 @@ const KINDS = {
     backLabel: 'กลับไปรายการบทความวิชาการ',
     emptyText: 'ยังไม่มีบทความ กด “เพิ่มบทความ” เพื่อเริ่ม',
     deleteText: 'ลบบทความนี้ออกจากเว็บไซต์',
-    deleteConfirm: 'บทความนี้จะหายจากเว็บไซต์ภายในราว 2 นาที ถ้าลบผิด ต้องให้ผู้ดูแลระบบช่วยกู้คืน',
+    deleteConfirm: 'บทความนี้จะหายจากเว็บไซต์ภายในราว 2–10 นาที ถ้าลบผิด ต้องให้ผู้ดูแลระบบช่วยกู้คืน',
     fields: ACADEMIC_FIELDS,
     sections: [
       { title: 'ข้อมูลบทความ', fields: ['id', 'type', 'title', 'titleEn', 'authors'] },
@@ -2226,7 +2226,7 @@ class PhotoPanel {
     } else {
       frame.append(lotus());
     }
-    if (justUploaded) caption.textContent = 'รูปปัจจุบัน (บนเว็บไซต์จะเปลี่ยนภายในราว 2 นาที)';
+    if (justUploaded) caption.textContent = 'รูปปัจจุบัน (บนเว็บไซต์จะเปลี่ยนภายในราว 2–10 นาที)';
 
     // Picking a file.
     const hintId = uid('hint');
@@ -2466,7 +2466,7 @@ class PhotoPanel {
     const name = KINDS.teachers.nameOf(view.item);
     const ok = await confirmDialog({
       title: `ต้องการลบรูปของ “${name}” หรือไม่`,
-      message: 'รูปนี้จะหายจากเว็บไซต์ภายในราว 2 นาที',
+      message: 'รูปนี้จะหายจากเว็บไซต์ภายในราว 2–10 นาที',
       okLabel: 'ลบรูป',
       danger: true,
     });

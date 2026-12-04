@@ -1,0 +1,5 @@
+# เปิดให้เครื่องมือค้นหาเข้าถึงทุกหน้า และบอกที่อยู่รายการหน้าเว็บ (sitemap.xml)
+User-agent: *
+Allow: /
+
+Sitemap: https://kammathanclub.com/sitemap.xml

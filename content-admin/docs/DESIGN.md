@@ -525,13 +525,13 @@ Screens:
   - A guard for unsaved changes (beforeunload, and when leaving the form).
 - **Photo:** the current photo, a file picker, the rights tick, the optional source note, "อัปโหลดรูป", and "ลบรูป".
   The photo actions are available only for a saved entry.
-- **After a save:** a toast "บันทึกแล้ว เว็บไซต์จะอัปเดตภายในราว 2 นาที", with a link to the public page
+- **After a save:** a toast "บันทึกแล้ว เว็บไซต์จะอัปเดตภายในราว 2–10 นาที", with a link to the public page
   (`teacher.html?id=<id>` for a compiled teacher, `teachers.html` for a pending one, `academic.html#<id>` for an
   article).
 - **Toasts:** one at a time (a new one replaces the old), at the bottom of the screen, just above the sticky save bar
   when a form is open (never over it), compact, for 7 seconds (longer while pointed at or focused), with a close
   button. A toast goes away as soon as the editor focuses a field, so it never sits over what is being typed.
-- **Publish note** on every form: "เมื่อกดบันทึก ข้อมูลจะเผยแพร่เลยโดยไม่มีขั้นตรวจ หน้าเว็บจะเปลี่ยนภายในราว 2 นาที".
+- **Publish note** on every form: "เมื่อกดบันทึก ข้อมูลจะเผยแพร่เลยโดยไม่มีขั้นตรวจ หน้าเว็บจะเปลี่ยนภายในราว 2–10 นาที".
 - **Errors:** the server's Thai message is shown in full; `fields` are mapped to inline errors.
   - A 409 offers "โหลดข้อมูลล่าสุด". The redrawn form holds the latest data, and a box "ช่องที่คุณแก้ไว้ (ยังไม่ได้บันทึก)"
     lists only the fields this editor changed (never the other editor's values) where they differ from the latest
