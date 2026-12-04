@@ -954,6 +954,7 @@ a.tag:hover { background: var(--green-100); color: var(--green-900); }
 
 /* ---------- ครูบาอาจารย์ ---------- */
 .teacher-card .card-media { aspect-ratio: 4 / 3; }
+.teacher-card .card-media img { object-position: 50% 20%; }
 .teacher-name-pali { font-size: .95rem; color: var(--brown-700); margin: 0; }
 .profile-head { display: grid; gap: 2rem; align-items: start; }
 @media (min-width: 880px) { .profile-head { grid-template-columns: 320px 1fr; gap: 3rem; } }

@@ -105,35 +105,5 @@ window.MEDIA = [
     src: null,
     poster: null,
     sample: false
-  },
-
-  /* ---- รายการตัวอย่าง (แสดงรูปแบบเท่านั้น) ---- */
-  {
-    id: "sample-audio-1",
-    type: "audio",
-    title: "ตัวอย่างรายการเสียง: บันทึกการฟังธรรมของชมรม",
-    speaker: "รอระบุผู้แสดงธรรม",
-    duration: null,
-    recorded: null,
-    source: "ไฟล์ของชมรม (ยังไม่ได้อัปโหลด)",
-    description: "รายการตัวอย่างเพื่อแสดงรูปแบบการ์ดสื่อเสียง เมื่อมีไฟล์เสียงจริง ให้ระบุที่อยู่ไฟล์ในช่อง src ของไฟล์ content/media.js แล้วเปลี่ยน sample เป็น false",
-    youtubeId: null,
-    src: null,
-    poster: null,
-    sample: true
-  },
-  {
-    id: "sample-video-1",
-    type: "video",
-    title: "ตัวอย่างรายการวิดีโอ: บรรยายธรรมในกิจกรรมของชมรม",
-    speaker: "รอระบุผู้แสดงธรรม",
-    duration: null,
-    recorded: null,
-    source: "ช่อง YouTube ของชมรม (ยังไม่ระบุ)",
-    description: "รายการตัวอย่างเพื่อแสดงรูปแบบการ์ดวิดีโอ เมื่อมีวิดีโอจริงบน YouTube ให้ใส่รหัสวิดีโอในช่อง youtubeId แล้วเปลี่ยน sample เป็น false",
-    youtubeId: null,
-    src: null,
-    poster: null,
-    sample: true
   }
 ];
