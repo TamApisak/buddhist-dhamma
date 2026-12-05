@@ -14,8 +14,8 @@
  *   - Cloudflare Access: dev/dev-access.mjs signs a fresh token for DEV_EMAIL on every request and
  *     puts it in Cf-Access-Jwt-Assertion, as Access does. Every Cf-Access-* header the browser
  *     sends is dropped first, so a page cannot choose its own identity.
- *   - GitHub: dev/fake-github.mjs, seeded from this working tree's content/teachers.js and
- *     content/academic.js (and any photos in assets/images/teachers/). Saves change only that
+ *   - GitHub: dev/fake-github.mjs, seeded from this working tree's content files (SEED_PATHS)
+ *     (and any photos in assets/images/teachers/). Saves change only that
  *     in-memory copy. This server never writes a file and never calls the real GitHub: every
  *     other outbound fetch is refused.
  *   - the audit log: dev/fake-audit.mjs, in memory.
@@ -60,7 +60,8 @@ const TEAM_DOMAIN = 'dev.cloudflareaccess.com';
 const AUDIENCE = 'dev-aud';
 const SITE_URL = 'http://localhost:8765';
 const GITHUB = { owner: 'TamApisak', repo: 'buddhist-dhamma', branch: 'main' };
-const SEED_PATHS = ['content/teachers.js', 'content/academic.js'];
+const SEED_PATHS = ['content/teachers.js', 'content/academic.js', 'content/journals.js', 'content/media.js', 'content/activities.js',
+  'content/articles.js', 'content/teachings.js'];
 const PHOTO_DIR = 'assets/images/teachers';
 
 // Headers that belong to one HTTP connection, not to the request itself.
@@ -92,7 +93,7 @@ function parsePort(value, fallback) {
 
 // ---- fakes for everything outside the Worker -----------------------------------
 
-/** The two content files, plus any existing teacher photos, read from the working tree. */
+/** The content files, plus any existing teacher photos, read from the working tree. */
 async function readSeedFiles() {
   const files = {};
   for (const path of SEED_PATHS) files[path] = await readFile(join(REPO_DIR, path), 'utf8');

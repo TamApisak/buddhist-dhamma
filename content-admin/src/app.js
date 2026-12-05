@@ -21,8 +21,11 @@
 // stored answers 200 with commitUrl null instead of 409 (DESIGN.md §6).
 
 import { KINDS, parseContentFile, serializeContentFile, entryHash, orderKeys } from './codec.js';
-import { paragraphsToText } from './text.js';
-import { validateTeacher, validateAcademic, validateId } from './validate.js';
+import { articleHtmlToText, paragraphsToText } from './text.js';
+import {
+  validateAcademic, validateActivity, validateArticle, validateId, validateJournal, validateMedia, validateTeacher,
+  validateTeaching,
+} from './validate.js';
 import { createRepoClient, GitHubError } from './github.js';
 import { createAccessVerifier, normalizeTeamDomain, parseEditorEmails } from './auth.js';
 import {
@@ -54,7 +57,7 @@ const HISTORY_DEFAULT = 50;
 const HISTORY_MAX = 100;
 
 // Longest id per kind, for the Thai message (the rule itself is validateId, DESIGN.md §7).
-const ID_MAX = { teachers: 60, academic: 80 };
+const ID_MAX = { teachers: 60, academic: 80, journals: 60, media: 80, activities: 80, articles: 80, teachings: 60 };
 const HASH_PATTERN = /^[0-9a-f]{32}$/i;
 
 // Photos (DESIGN.md §11). Only a plain relative path inside the teachers' photo
@@ -70,6 +73,12 @@ const INPUT_KEYS = {
     'summary', 'status', 'bioText', 'teachingText', 'works', 'disciples', 'sources'],
   academic: ['type', 'title', 'titleEn', 'authors', 'journal', 'volume', 'issue', 'issueMonths',
     'pages', 'published', 'issn', 'keywords', 'summary', 'url', 'pdf', 'rights'],
+  journals: ['name', 'nameEn', 'office', 'issn', 'frequency', 'field', 'tci', 'language', 'scope',
+    'related', 'links', 'url', 'currentUrl', 'archiveUrl', 'checked'],
+  media: ['type', 'title', 'speaker', 'duration', 'recorded', 'source', 'description', 'youtubeId'],
+  activities: ['title', 'date', 'endDate', 'time', 'location', 'description', 'status', 'link'],
+  articles: ['title', 'topic', 'tags', 'author', 'teacher', 'source', 'sources', 'date', 'excerpt', 'bodyText'],
+  teachings: ['pali', 'thai', 'source', 'topic'],
 };
 
 // Stored keys that come from those inputs (bioText -> bio, teachingText -> teaching).
@@ -77,9 +86,36 @@ const INPUT_STORED_KEYS = {
   teachers: new Set(['name', 'fullName', 'role', 'born', 'bornPlace', 'ordained', 'died', 'age',
     'temple', 'summary', 'status', 'bio', 'teaching', 'works', 'disciples', 'sources']),
   academic: new Set(INPUT_KEYS.academic),
+  journals: new Set(INPUT_KEYS.journals),
+  media: new Set(INPUT_KEYS.media),
+  activities: new Set(INPUT_KEYS.activities),
+  articles: new Set(['title', 'topic', 'tags', 'author', 'teacher', 'source', 'sources', 'date', 'excerpt', 'body']),
+  teachings: new Set(INPUT_KEYS.teachings),
 };
 
-const VALIDATORS = { teachers: validateTeacher, academic: validateAcademic };
+// What a new entry gets for the stored keys that are not inputs (photos and sample flags stay
+// server-owned; the site's own defaults).
+const CREATE_FIXED = {
+  teachers: { featured: false, image: null },
+  media: { src: null, poster: null, sample: false },
+  activities: { image: null, sample: false },
+  articles: { image: null, featured: false, sample: false },
+};
+
+// Where a new entry goes in its file. The site lists academic articles, media, activities,
+// articles and the home page's teachings in file order (the home page shows the first three
+// teachings), so a new one goes first; teachers and journals go last.
+const NEW_FIRST = new Set(['academic', 'media', 'activities', 'articles', 'teachings']);
+
+const VALIDATORS = {
+  teachers: validateTeacher,
+  academic: validateAcademic,
+  journals: validateJournal,
+  media: validateMedia,
+  activities: validateActivity,
+  articles: validateArticle,
+  teachings: validateTeaching,
+};
 
 // Thai commit subjects. The message is "[content-admin] <subject>: <id>".
 const COMMIT_SUBJECTS = {
@@ -95,6 +131,11 @@ const COMMIT_SUBJECTS = {
     update: 'แก้ไขบทความวิชาการ',
     delete: 'ลบบทความวิชาการ',
   },
+  journals: { create: 'เพิ่มวารสารวิชาการ', update: 'แก้ไขวารสารวิชาการ', delete: 'ลบวารสารวิชาการ' },
+  media: { create: 'เพิ่มสื่อธรรมะ', update: 'แก้ไขสื่อธรรมะ', delete: 'ลบสื่อธรรมะ' },
+  activities: { create: 'เพิ่มกิจกรรม', update: 'แก้ไขกิจกรรม', delete: 'ลบกิจกรรม' },
+  articles: { create: 'เพิ่มบทความธรรมะ', update: 'แก้ไขบทความธรรมะ', delete: 'ลบบทความธรรมะ' },
+  teachings: { create: 'เพิ่มพุทธพจน์', update: 'แก้ไขพุทธพจน์', delete: 'ลบพุทธพจน์' },
 };
 
 // Thai messages for request-level `fields` (field content rules live in validate.js).
@@ -188,7 +229,7 @@ function matchRoute(method, pathname) {
   const [section, id, sub] = parts;
   if (parts.length === 1 && section === 'session') return method === 'GET' ? { name: 'session' } : null;
   if (parts.length === 1 && section === 'history') return method === 'GET' ? { name: 'history' } : null;
-  if (section !== 'teachers' && section !== 'academic') return null;
+  if (!Object.hasOwn(KINDS, section)) return null;
   const kind = section;
   if (parts.length === 1) return method === 'GET' ? { name: 'list', kind } : null;
   if (parts.length === 2) {
@@ -369,10 +410,40 @@ export function createApp({ env = {}, fetchImpl, now = () => Date.now(), verifie
     return { ...entry, hash: await entryHash(entry) };
   }
 
+  /** JournalView: related links as { title, link } (a site page's href or the journal's url). */
+  async function journalView(entry) {
+    const related = Array.isArray(entry.related)
+      ? entry.related.map((r) => (isPlainObject(r) ? { title: r.title ?? '', link: r.href || r.url || '' } : r))
+      : entry.related;
+    return { ...entry, ...(related !== undefined ? { related } : {}), hash: await entryHash(entry) };
+  }
+
+  /** ActivityView: status "auto" for a stored null (the site works it out from the dates). */
+  async function activityView(entry) {
+    return { ...entry, status: entry.status ?? 'auto', hash: await entryHash(entry) };
+  }
+
+  /** ArticleView: every stored field except body, plus hash, bodyText and bodyHasMarkup. */
+  async function articleView(entry) {
+    const { body, ...rest } = entry;
+    const parts = articleHtmlToText(body);
+    return { ...rest, hash: await entryHash(entry), bodyText: parts.text, bodyHasMarkup: parts.hasMarkup };
+  }
+
+  const VIEWS = {
+    teachers: teacherView,
+    academic: academicView,
+    journals: journalView,
+    media: academicView,
+    activities: activityView,
+    articles: articleView,
+    teachings: academicView,
+  };
+
   function toView(kind, entry) {
     // The view is built from the entry exactly as it is stored (a JSON round trip).
     const stored = JSON.parse(JSON.stringify(entry));
-    return kind === 'teachers' ? teacherView(stored) : academicView(stored);
+    return VIEWS[kind](stored);
   }
 
   // ---- reading and changing content files ---------------------------------
@@ -446,10 +517,7 @@ export function createApp({ env = {}, fetchImpl, now = () => Date.now(), verifie
         if (key !== 'id' && !fromInput.has(key)) delete entry[key];
       }
       entry.id = id;
-      if (kind === 'teachers') {
-        entry.featured = false;
-        entry.image = null;
-      }
+      if (Object.hasOwn(CREATE_FIXED, kind)) Object.assign(entry, CREATE_FIXED[kind]);
       const ordered = orderKeys(entry, kind);
       if (isPlainObject(ordered)) entry = ordered;
     } else {
@@ -535,7 +603,7 @@ export function createApp({ env = {}, fetchImpl, now = () => Date.now(), verifie
       if (problem) throw new ApiError(problem);
       const next = items.slice();
       if (!isCreate) next[index] = entry;
-      else if (kind === 'academic') next.unshift(entry); // a new article goes first
+      else if (NEW_FIRST.has(kind)) next.unshift(entry); // see NEW_FIRST
       else next.push(entry);
       return { files: [contentFile(kind, header, next)], result: entry };
     });

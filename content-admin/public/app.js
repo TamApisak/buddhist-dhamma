@@ -1,8 +1,10 @@
 /*
  * ระบบผู้ดูแลเนื้อหา — the editor UI of the content admin (DESIGN.md §13).
  *
- * Editors keep teacher biographies (content/teachers.js) and academic articles (content/academic.js)
- * up to date. Every save goes to the Worker's /api (DESIGN.md §6), which commits to GitHub; the public
+ * Editors keep the site's content lists up to date: teacher biographies (content/teachers.js),
+ * academic articles (academic.js), journals (journals.js), Dhamma media (media.js), activities
+ * (activities.js), Dhamma articles (articles.js) and the Buddha's words on the home page
+ * (teachings.js). Each kind's form is declared in KINDS and its field specs. Every save goes to the Worker's /api (DESIGN.md §6), which commits to GitHub; the public
  * site redeploys in about 1–2 minutes.
  *
  * Plain ES2022 module: no build step, no dependencies. Two small modules beside it:
@@ -32,7 +34,10 @@
  *     session with 401 instead of a redirect to its login page.
  */
 
-import { cleanLine, cleanText, paragraphsSecretProblem, reservedIdProblem, secretProblem, urlProblem } from './rules.js';
+import {
+  ARTICLE_TOPICS, cleanLine, cleanText, paragraphsSecretProblem, reservedIdProblem, secretProblem, sitePathProblem, urlProblem,
+  youtubeIdOf,
+} from './rules.js';
 import { displayText, editorChanges, isObject, mergeTyped, paragraphsOf, previousRows, sameParagraphs } from './form-diff.js';
 
 /* ======================================================================== 1. constants */
@@ -196,7 +201,120 @@ const ACADEMIC_FIELDS = {
   rights: { type: 'longline', max: 300, label: 'ข้อความลิขสิทธิ์' },
 };
 
-/** Everything that differs between the two kinds of content. */
+const JOURNAL_FIELDS = {
+  id: { type: 'id', max: 60, label: 'รหัสวารสาร (ภาษาอังกฤษ)', hint: 'เช่น jmcr ใช้ a–z ตัวเลข และขีดกลาง ตั้งแล้วเปลี่ยนไม่ได้' },
+  name: { type: 'longline', max: 300, label: 'ชื่อวารสาร (ภาษาไทย)', requiredMsg: 'กรุณากรอกชื่อวารสาร' },
+  nameEn: { type: 'longline', max: 300, label: 'ชื่อวารสาร (ภาษาอังกฤษ)', lang: 'en' },
+  office: { type: 'longline', max: 300, label: 'ที่ตั้งหรือกองบรรณาธิการ' },
+  issn: { type: 'line', max: 120, label: 'ISSN' },
+  frequency: { type: 'line', max: 120, label: 'กำหนดออก', hint: 'เช่น ปีละ 6 ฉบับ (ทุก 2 เดือน)' },
+  field: { type: 'line', max: 200, label: 'สาขา' },
+  tci: { type: 'line', max: 100, label: 'ฐานข้อมูล TCI', hint: 'เช่น TCI กลุ่มที่ 2' },
+  language: { type: 'line', max: 100, label: 'ภาษา' },
+  scope: { type: 'longline', max: 2000, rows: 5, label: 'ขอบเขตของวารสาร', hint: 'สรุปด้วยถ้อยคำของชมรมเอง อย่าคัดลอกข้อความของวารสาร' },
+  related: {
+    type: 'pairs', maxItems: 30,
+    label: 'บทความเกี่ยวกับชมรมในวารสารนี้', itemName: 'บทความ', addLabel: 'เพิ่มบทความ',
+    sub: [
+      { key: 'title', type: 'longline', max: 500, label: 'ชื่อบทความ', requiredMsg: 'กรุณากรอกชื่อบทความ' },
+      { key: 'link', type: 'sitelink', label: 'ลิงก์ (https://… หรือหน้าในเว็บชมรม เช่น academic.html#รหัสบทความ)', requiredMsg: 'กรุณาใส่ลิงก์ของบทความ' },
+    ],
+  },
+  url: { type: 'url', label: 'เว็บไซต์ของวารสาร' },
+  currentUrl: { type: 'url', label: 'หน้าฉบับปัจจุบัน' },
+  archiveUrl: { type: 'url', label: 'หน้าฉบับย้อนหลัง' },
+  links: {
+    type: 'pairs', maxItems: 30,
+    label: 'ลิงก์สำหรับผู้เขียนและผู้สนใจ', itemName: 'ลิงก์', addLabel: 'เพิ่มลิงก์',
+    sub: [
+      { key: 'label', type: 'line', max: 200, label: 'ชื่อลิงก์', requiredMsg: 'กรุณากรอกชื่อลิงก์' },
+      { key: 'url', type: 'url', label: 'ลิงก์ (https)', requiredMsg: 'กรุณาใส่ลิงก์' },
+    ],
+  },
+  checked: { type: 'date', label: 'วันที่ตรวจข้อมูล', hint: 'หน้าเว็บแสดงว่า "ตรวจสอบเมื่อ" วันนี้' },
+};
+
+const MEDIA_FIELDS = {
+  id: { type: 'id', max: 80, label: 'รหัสรายการ (ภาษาอังกฤษ)', hint: 'เช่น luangpu-mun-desana-1 ใช้ a–z ตัวเลข และขีดกลาง ตั้งแล้วเปลี่ยนไม่ได้' },
+  type: {
+    type: 'radio', label: 'ประเภท', requiredMsg: 'กรุณาเลือกประเภทสื่อ', defaultNew: 'audio',
+    options: [
+      { value: 'audio', title: 'เสียงธรรม:', desc: 'แสดงป้าย "เสียงธรรม"' },
+      { value: 'video', title: 'วิดีโอ:', desc: 'แสดงป้าย "วิดีโอ"' },
+    ],
+  },
+  title: { type: 'longline', max: 300, label: 'ชื่อรายการ', requiredMsg: 'กรุณากรอกชื่อรายการ' },
+  speaker: { type: 'longline', max: 300, label: 'ผู้แสดงธรรม / ผู้อ่าน' },
+  youtubeId: {
+    type: 'youtube', label: 'ลิงก์ YouTube', lang: 'en',
+    hint: 'วางลิงก์วิดีโอจาก YouTube เช่น https://www.youtube.com/watch?v=… ระบบจะเก็บเฉพาะรหัสวิดีโอ',
+  },
+  duration: { type: 'line', max: 20, label: 'ความยาว', hint: 'เช่น 45:12 หรือ 1:02:30' },
+  recorded: { type: 'longline', max: 300, label: 'วันที่แสดงธรรม (ถ้าทราบ)' },
+  source: { type: 'longline', max: 300, label: 'แหล่งที่มา', hint: 'เช่น ชื่อช่อง YouTube' },
+  description: { type: 'longline', max: 2000, rows: 4, label: 'คำอธิบายสั้น ๆ' },
+};
+
+const ACTIVITY_FIELDS = {
+  id: { type: 'id', max: 80, label: 'รหัสกิจกรรม (ภาษาอังกฤษ)', hint: 'เช่น 2027-01-15-dhamma-camp ใช้ a–z ตัวเลข และขีดกลาง ตั้งแล้วเปลี่ยนไม่ได้' },
+  title: { type: 'longline', max: 300, label: 'ชื่อกิจกรรม', requiredMsg: 'กรุณากรอกชื่อกิจกรรม' },
+  status: {
+    type: 'radio', label: 'สถานะที่แสดง', requiredMsg: 'กรุณาเลือกการแสดงสถานะ', defaultNew: 'auto',
+    options: [
+      { value: 'auto', title: 'ตามวันที่:', desc: 'ระบบแยก "กำลังจะมาถึง" กับ "ผ่านไปแล้ว" ให้เอง' },
+      { value: 'upcoming', title: 'กำลังจะมาถึง:', desc: 'แสดงในกิจกรรมที่กำลังจะมาถึงเสมอ' },
+      { value: 'past', title: 'ผ่านไปแล้ว:', desc: 'แสดงในกิจกรรมที่ผ่านมา' },
+    ],
+  },
+  date: { type: 'date', label: 'วันที่จัด', requiredMsg: 'กรุณาใส่วันที่จัด' },
+  endDate: { type: 'date', label: 'วันสิ้นสุด (ถ้าจัดหลายวัน)' },
+  time: { type: 'line', max: 100, label: 'เวลา', hint: 'เช่น 08.30–14.30 น.' },
+  location: { type: 'longline', max: 300, label: 'สถานที่' },
+  description: { type: 'longline', max: 3000, rows: 5, label: 'รายละเอียด' },
+  link: { type: 'url', label: 'ลิงก์โพสต์ประกาศ (เช่น Facebook)' },
+};
+
+const BODY_HINT = 'เว้นบรรทัดว่างระหว่างย่อหน้า ขึ้นต้นบรรทัดด้วย ## เป็นหัวข้อ, - เป็นรายการ, 1. เป็นรายการเรียงลำดับ';
+const BODY_HINT2 = 'ขึ้นต้นด้วย > เป็นกรอบพุทธพจน์ (> บาลี: … เป็นภาษาบาลี และ > — … เป็นที่มา) และใส่ **คำ** เพื่อทำตัวหนา';
+
+const ARTICLE_FIELDS = {
+  id: { type: 'id', max: 80, label: 'รหัสบทความ (ภาษาอังกฤษ)', hint: 'ใช้ในลิงก์ article.html?id=… เช่น anapanasati-basics ตั้งแล้วเปลี่ยนไม่ได้' },
+  title: { type: 'longline', max: 300, label: 'ชื่อบทความ', requiredMsg: 'กรุณากรอกชื่อบทความ' },
+  topic: {
+    type: 'radio', label: 'หมวดธรรมะ', requiredMsg: 'กรุณาเลือกหมวดธรรมะ',
+    options: ARTICLE_TOPICS.map((t) => ({ value: t, title: t, desc: '' })),
+  },
+  excerpt: { type: 'longline', max: 600, rows: 3, label: 'คำโปรย', requiredMsg: 'กรุณากรอกคำโปรย', hint: '1–2 ประโยค แสดงบนการ์ดบทความ' },
+  bodyText: {
+    type: 'paragraphs', max: 20000, paraMax: 4000, rows: 14, label: 'เนื้อหาบทความ', requiredMsg: 'กรุณากรอกเนื้อหาบทความ',
+    hint: BODY_HINT, hint2: BODY_HINT2, markupKey: 'bodyHasMarkup',
+  },
+  author: { type: 'line', max: 150, label: 'ผู้เขียน / ผู้เรียบเรียง' },
+  teacher: { type: 'line', max: 150, label: 'ครูบาอาจารย์ (ถ้าเป็นคำสอนที่ถอดความ)', hint: 'ถ้าใส่ หน้าเว็บจะแสดงชื่อนี้แทนผู้เขียน' },
+  date: { type: 'date', label: 'วันที่เผยแพร่', requiredMsg: 'กรุณาใส่วันที่เผยแพร่' },
+  source: { type: 'longline', max: 300, label: 'แหล่งที่มาโดยสรุป', hint: 'แสดงใต้ชื่อบทความ' },
+  sources: {
+    type: 'list', item: 'longline', itemMax: 400, maxItems: 30,
+    label: 'เอกสารอ้างอิง', itemName: 'รายการอ้างอิง', addLabel: 'เพิ่มรายการอ้างอิง',
+  },
+  tags: {
+    type: 'list', item: 'line', itemMax: 60, maxItems: 20,
+    label: 'คำสำคัญ', itemName: 'คำสำคัญ', addLabel: 'เพิ่มคำสำคัญ',
+  },
+};
+
+const TEACHING_FIELDS = {
+  id: { type: 'id', max: 60, label: 'รหัส (ภาษาอังกฤษ)', hint: 'เช่น dhp-183 สำหรับธรรมบท คาถาที่ 183 ตั้งแล้วเปลี่ยนไม่ได้' },
+  pali: { type: 'longline', max: 1000, rows: 3, label: 'พุทธพจน์ภาษาบาลี', requiredMsg: 'กรุณากรอกพุทธพจน์ภาษาบาลี', lang: 'pi' },
+  thai: { type: 'longline', max: 1000, rows: 3, label: 'คำแปลภาษาไทย', requiredMsg: 'กรุณากรอกคำแปลภาษาไทย' },
+  source: { type: 'longline', max: 300, label: 'ที่มา', requiredMsg: 'กรุณากรอกที่มา', hint: 'เช่น พระไตรปิฎก ขุททกนิกาย ธรรมบท คาถาที่ 183' },
+  topic: { type: 'line', max: 60, label: 'หมวด (ไม่แสดงบนเว็บ)', hint: 'เช่น ศีล สมาธิ หรือ ปัญญา' },
+};
+
+const joinParts = (parts) => parts.filter(Boolean).map(String).join(' · ');
+const sampleBadge = (item) => (item && item.sample === true ? { text: 'ตัวอย่าง', cls: 'badge-wait' } : null);
+
+/** Everything that differs between the kinds of content. */
 const KINDS = {
   teachers: {
     title: 'ครูบาอาจารย์',
@@ -241,7 +359,117 @@ const KINDS = {
       'pages', 'published', 'issn', 'keywords', 'summary', 'url', 'pdf', 'rights'],
     nameOf: (item) => (item && (item.title || item.id)) || '',
   },
+  journals: {
+    title: 'วารสารวิชาการ',
+    intro: 'วารสารที่แสดงในหน้าวารสารวิชาการของเว็บไซต์ เรียงตามลำดับบนหน้าเว็บ',
+    addLabel: 'เพิ่มวารสาร',
+    newTitle: 'เพิ่มวารสาร',
+    editEyebrow: 'แก้ไขวารสารวิชาการ',
+    backLabel: 'กลับไปรายการวารสาร',
+    emptyText: 'ยังไม่มีวารสาร กด “เพิ่มวารสาร” เพื่อเริ่ม',
+    deleteText: 'ลบวารสารนี้ออกจากเว็บไซต์',
+    deleteConfirm: 'วารสารนี้จะหายจากเว็บไซต์ภายในราว 2–10 นาที ถ้าลบผิด ต้องให้ผู้ดูแลระบบช่วยกู้คืน',
+    fields: JOURNAL_FIELDS,
+    sections: [
+      { title: 'ข้อมูลวารสาร', fields: ['id', 'name', 'nameEn', 'office'] },
+      { title: 'ข้อมูลโดยสังเขป', fields: ['issn', 'frequency', 'field', 'tci', 'language'] },
+      { title: 'ขอบเขตและบทความเกี่ยวกับชมรม', fields: ['scope', 'related'] },
+      { title: 'ลิงก์', fields: ['url', 'currentUrl', 'archiveUrl', 'links', 'checked'] },
+    ],
+    inputKeys: ['name', 'nameEn', 'office', 'issn', 'frequency', 'field', 'tci', 'language', 'scope',
+      'related', 'links', 'url', 'currentUrl', 'archiveUrl', 'checked'],
+    nameOf: (item) => (item && (item.name || item.id)) || '',
+    card: (item) => ({ sub: joinParts([item.issn ? `ISSN ${item.issn}` : '', item.tci]) }),
+  },
+  media: {
+    title: 'สื่อธรรมะ',
+    intro: 'เสียงธรรมและวิดีโอในหน้าสื่อธรรมะ รายการใหม่จะอยู่บนสุด',
+    addLabel: 'เพิ่มสื่อ',
+    newTitle: 'เพิ่มสื่อธรรมะ',
+    editEyebrow: 'แก้ไขสื่อธรรมะ',
+    backLabel: 'กลับไปรายการสื่อธรรมะ',
+    emptyText: 'ยังไม่มีรายการ กด “เพิ่มสื่อ” เพื่อเริ่ม',
+    deleteText: 'ลบรายการนี้ออกจากหน้าสื่อธรรมะ',
+    deleteConfirm: 'รายการนี้จะหายจากเว็บไซต์ภายในราว 2–10 นาที ถ้าลบผิด ต้องให้ผู้ดูแลระบบช่วยกู้คืน',
+    fields: MEDIA_FIELDS,
+    sections: [
+      { title: 'ข้อมูลรายการ', fields: ['id', 'type', 'title', 'speaker'] },
+      { title: 'ลิงก์และรายละเอียด', fields: ['youtubeId', 'duration', 'recorded', 'source', 'description'] },
+    ],
+    inputKeys: ['type', 'title', 'speaker', 'duration', 'recorded', 'source', 'description', 'youtubeId'],
+    nameOf: (item) => (item && (item.title || item.id)) || '',
+    card: (item) => ({
+      badges: [{ text: item.type === 'video' ? 'วิดีโอ' : 'เสียงธรรม', cls: 'badge-type' }, sampleBadge(item)],
+      sub: joinParts([item.speaker, item.duration]),
+    }),
+  },
+  activities: {
+    title: 'กิจกรรม',
+    intro: 'กิจกรรมและจิตอาสา หน้าเว็บแยกกิจกรรมที่กำลังจะมาถึงกับที่ผ่านมาตามวันที่ให้เอง',
+    addLabel: 'เพิ่มกิจกรรม',
+    newTitle: 'เพิ่มกิจกรรม',
+    editEyebrow: 'แก้ไขกิจกรรม',
+    backLabel: 'กลับไปรายการกิจกรรม',
+    emptyText: 'ยังไม่มีกิจกรรม กด “เพิ่มกิจกรรม” เพื่อเริ่ม',
+    deleteText: 'ลบกิจกรรมนี้ออกจากเว็บไซต์',
+    deleteConfirm: 'กิจกรรมนี้จะหายจากเว็บไซต์ภายในราว 2–10 นาที ถ้าลบผิด ต้องให้ผู้ดูแลระบบช่วยกู้คืน',
+    fields: ACTIVITY_FIELDS,
+    sections: [
+      { title: 'ข้อมูลกิจกรรม', fields: ['id', 'title', 'status'] },
+      { title: 'วัน เวลา และสถานที่', fields: ['date', 'endDate', 'time', 'location'] },
+      { title: 'รายละเอียด', fields: ['description', 'link'] },
+    ],
+    inputKeys: ['title', 'date', 'endDate', 'time', 'location', 'description', 'status', 'link'],
+    nameOf: (item) => (item && (item.title || item.id)) || '',
+    card: (item) => ({
+      badges: [sampleBadge(item)],
+      sub: joinParts([typeof item.date === 'string' ? thaiDate(item.date) : '', item.location]),
+    }),
+  },
+  articles: {
+    title: 'บทความธรรมะ',
+    intro: 'บทความในคลังธรรมะ และบทความล่าสุดบนหน้าแรก บทความใหม่จะอยู่บนสุด',
+    addLabel: 'เพิ่มบทความ',
+    newTitle: 'เพิ่มบทความธรรมะ',
+    editEyebrow: 'แก้ไขบทความธรรมะ',
+    backLabel: 'กลับไปรายการบทความธรรมะ',
+    emptyText: 'ยังไม่มีบทความ กด “เพิ่มบทความ” เพื่อเริ่ม',
+    deleteText: 'ลบบทความนี้ออกจากเว็บไซต์',
+    deleteConfirm: 'บทความนี้จะหายจากเว็บไซต์ภายในราว 2–10 นาที ถ้าลบผิด ต้องให้ผู้ดูแลระบบช่วยกู้คืน',
+    fields: ARTICLE_FIELDS,
+    sections: [
+      { title: 'ข้อมูลบทความ', fields: ['id', 'title', 'topic', 'excerpt'] },
+      { title: 'เนื้อหา', fields: ['bodyText'] },
+      { title: 'ผู้เขียนและการเผยแพร่', fields: ['author', 'teacher', 'date', 'source'] },
+      { title: 'อ้างอิงและคำสำคัญ', fields: ['sources', 'tags'] },
+    ],
+    inputKeys: ['title', 'topic', 'tags', 'author', 'teacher', 'source', 'sources', 'date', 'excerpt', 'bodyText'],
+    nameOf: (item) => (item && (item.title || item.id)) || '',
+    card: (item) => ({
+      badges: [item.topic ? { text: String(item.topic), cls: 'badge-type' } : null, sampleBadge(item)],
+      sub: joinParts([typeof item.date === 'string' ? thaiDate(item.date) : '', item.teacher || item.author]),
+    }),
+  },
+  teachings: {
+    title: 'พุทธพจน์',
+    intro: 'พุทธพจน์บนหน้าแรก หน้าเว็บแสดง 3 บทแรก บทที่เพิ่มใหม่จะอยู่บนสุด',
+    addLabel: 'เพิ่มพุทธพจน์',
+    newTitle: 'เพิ่มพุทธพจน์',
+    editEyebrow: 'แก้ไขพุทธพจน์',
+    backLabel: 'กลับไปรายการพุทธพจน์',
+    emptyText: 'ยังไม่มีพุทธพจน์ กด “เพิ่มพุทธพจน์” เพื่อเริ่ม',
+    deleteText: 'ลบพุทธพจน์บทนี้ออกจากเว็บไซต์',
+    deleteConfirm: 'พุทธพจน์บทนี้จะหายจากเว็บไซต์ภายในราว 2–10 นาที ถ้าลบผิด ต้องให้ผู้ดูแลระบบช่วยกู้คืน',
+    fields: TEACHING_FIELDS,
+    sections: [{ title: 'พุทธพจน์', fields: ['id', 'pali', 'thai', 'source', 'topic'] }],
+    inputKeys: ['pali', 'thai', 'source', 'topic'],
+    nameOf: (item) => (item && (item.source || item.id)) || '',
+    card: (item) => ({ title: item.thai, sub: item.source }),
+  },
 };
+
+/** The kinds whose new entries go first in their file (src/app.js NEW_FIRST). */
+const NEW_FIRST = new Set(['academic', 'media', 'activities', 'articles', 'teachings']);
 
 /** History rows (the server's commit subjects, DESIGN.md §10). */
 const ACTION_LABELS = {
@@ -257,6 +485,11 @@ const ACTION_LABELS = {
     update: 'แก้ไขบทความวิชาการ',
     delete: 'ลบบทความวิชาการ',
   },
+  journals: { create: 'เพิ่มวารสารวิชาการ', update: 'แก้ไขวารสารวิชาการ', delete: 'ลบวารสารวิชาการ' },
+  media: { create: 'เพิ่มสื่อธรรมะ', update: 'แก้ไขสื่อธรรมะ', delete: 'ลบสื่อธรรมะ' },
+  activities: { create: 'เพิ่มกิจกรรม', update: 'แก้ไขกิจกรรม', delete: 'ลบกิจกรรม' },
+  articles: { create: 'เพิ่มบทความธรรมะ', update: 'แก้ไขบทความธรรมะ', delete: 'ลบบทความธรรมะ' },
+  teachings: { create: 'เพิ่มพุทธพจน์', update: 'แก้ไขพุทธพจน์', delete: 'ลบพุทธพจน์' },
 };
 
 const ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -411,11 +644,19 @@ function publicPageUrl(kind, item) {
   if (kind === 'teachers') {
     return item.status === 'compiled' && item.bioText ? `${state.siteUrl}/teacher.html?id=${id}` : `${state.siteUrl}/teachers.html`;
   }
-  return `${state.siteUrl}/academic.html#${id}`;
+  if (kind === 'academic' || kind === 'journals') return `${state.siteUrl}/${kind}.html#${id}`;
+  if (kind === 'articles') return `${state.siteUrl}/article.html?id=${id}`;
+  return publicListUrl(kind);
 }
 
+/** The public page that lists a kind (the home page shows the teachings). */
+const LIST_PAGES = {
+  teachers: 'teachers.html', academic: 'academic.html', journals: 'journals.html', media: 'media.html',
+  activities: 'activities.html', articles: 'dhamma.html', teachings: '',
+};
+
 function publicListUrl(kind) {
-  return state.siteUrl ? `${state.siteUrl}/${kind === 'teachers' ? 'teachers' : 'academic'}.html` : null;
+  return state.siteUrl ? `${state.siteUrl}/${LIST_PAGES[kind] || ''}` : null;
 }
 
 const supportsFieldSizing = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('field-sizing', 'content');
@@ -732,8 +973,8 @@ async function api(method, path, body) {
 const state = {
   email: '',
   siteUrl: '',
-  data: { teachers: null, academic: null }, // { items, at } per kind
-  loading: { teachers: null, academic: null }, // the list request in flight
+  data: Object.fromEntries(Object.keys(KINDS).map((k) => [k, null])), // { items, at } per kind
+  loading: Object.fromEntries(Object.keys(KINDS).map((k) => [k, null])), // the list request in flight
   localPhotos: new Map(), // teacher id -> { path, url }: a photo uploaded in this visit (the site lags)
   hash: '', // the route on screen
   form: null, // the FormView on screen, if any
@@ -774,13 +1015,13 @@ async function freshEntry(kind, id) {
   }
 }
 
-/** Puts a saved entry into the cache where the server puts it (a new article goes first). */
+/** Puts a saved entry into the cache where the server puts it (NEW_FIRST kinds go first). */
 function upsertCached(kind, item) {
   const cached = state.data[kind];
   if (!cached) return;
   const i = cached.items.findIndex((x) => x.id === item.id);
   if (i !== -1) cached.items[i] = item;
-  else if (kind === 'academic') cached.items.unshift(item);
+  else if (NEW_FIRST.has(kind)) cached.items.unshift(item);
   else cached.items.push(item);
 }
 
@@ -792,16 +1033,21 @@ function removeCached(kind, id) {
 /*
  * Routes (hash based, so the phone's back button works):
  *   #/teachers  #/teachers/new  #/teachers/edit/<id>
- *   #/academic  #/academic/new  #/academic/edit/<id>
+ *   #/academic  #/academic/new  #/academic/edit/<id>   (and the same for every key of KINDS)
  *   #/history
  */
+const SECTIONS = Object.keys(KINDS).join('|');
+const ROUTE_LIST = new RegExp(`^/(${SECTIONS})$`);
+const ROUTE_NEW = new RegExp(`^/(${SECTIONS})/new$`);
+const ROUTE_EDIT = new RegExp(`^/(${SECTIONS})/edit/([a-z0-9-]{1,80})$`);
+
 function parseRoute(hash) {
   const path = String(hash || '').replace(/^#/, '');
-  let m = /^\/(teachers|academic)$/.exec(path);
+  let m = ROUTE_LIST.exec(path);
   if (m) return { section: m[1], view: 'list' };
-  m = /^\/(teachers|academic)\/new$/.exec(path);
+  m = ROUTE_NEW.exec(path);
   if (m) return { section: m[1], view: 'form', id: null };
-  m = /^\/(teachers|academic)\/edit\/([a-z0-9-]{1,80})$/.exec(path);
+  m = ROUTE_EDIT.exec(path);
   if (m) return { section: m[1], view: 'form', id: m[2] };
   if (path === '/history') return { section: 'history', view: 'history' };
   return null;
@@ -996,7 +1242,7 @@ async function listScreen(kind, { force }) {
   const cfg = KINDS[kind];
   const add = el('a', { class: 'btn btn-primary', href: `#/${kind}/new` }, icon('plus'), el('span', { text: cfg.addLabel }));
   const body = items.length
-    ? el('ul', { class: `cards cards-${kind}`, role: 'list' }, items.map((item) => (kind === 'teachers' ? teacherCard(item) : articleCard(item))))
+    ? el('ul', { class: `cards cards-${kind}`, role: 'list' }, items.map((item) => (kind === 'teachers' ? teacherCard(item) : kind === 'academic' ? articleCard(item) : entryCard(kind, item))))
     : el('div', { class: 'empty' }, el('p', { text: cfg.emptyText }));
   return el('section', { class: 'screen' },
     screenHead(cfg.title, cfg.intro, add),
@@ -1055,14 +1301,26 @@ function articleCard(item) {
       editLink('academic', item.id, name)));
 }
 
+/** A list card for the kinds after teachers and academic: KINDS[kind].card gives badges and a line. */
+function entryCard(kind, item) {
+  const cfg = KINDS[kind];
+  const name = cfg.nameOf(item);
+  const card = cfg.card(item);
+  const badges = (card.badges || []).filter(Boolean);
+  return el('li', { class: 'card' },
+    el('div', { class: 'card-body' },
+      badges.length ? el('p', { class: 'card-badges' }, badges.map((b) => el('span', { class: `badge ${b.cls}`, text: b.text }))) : null,
+      el('h2', { class: 'card-title clamp-3', text: card.title || name }),
+      card.sub ? el('p', { class: 'card-sub', text: card.sub }) : null,
+      editLink(kind, item.id, name)));
+}
+
 async function historyScreen() {
-  // The lists give names to the ids; they are usually cached, and their failure does not matter here.
-  const [res] = await Promise.all([
-    api('GET', '/api/history?limit=50'),
-    loadList('teachers').catch(() => null),
-    loadList('academic').catch(() => null),
-  ]);
+  const res = await api('GET', '/api/history?limit=50');
   const items = Array.isArray(res.items) ? res.items.filter(isObject) : [];
+  // The lists give names to the ids; they are usually cached, and their failure does not matter here.
+  const kinds = [...new Set(items.map((e) => e.kind))].filter((k) => typeof k === 'string' && Object.hasOwn(KINDS, k));
+  await Promise.all(kinds.map((k) => loadList(k).catch(() => null)));
   const body = items.length
     ? el('ol', { class: 'history', role: 'list' }, items.map(historyItem))
     : el('div', { class: 'empty' }, el('p', { text: 'ยังไม่มีประวัติการแก้ไข' }));
@@ -1072,7 +1330,7 @@ async function historyScreen() {
 }
 
 function historyItem(entry) {
-  const kind = entry.kind === 'teachers' || entry.kind === 'academic' ? entry.kind : null;
+  const kind = typeof entry.kind === 'string' && Object.hasOwn(KINDS, entry.kind) ? entry.kind : null;
   const label = (kind && ACTION_LABELS[kind][entry.action]) || 'แก้ไขเนื้อหา';
   const id = typeof entry.id === 'string' ? entry.id : '';
   const cached = kind && id ? findCached(kind, id) : null;
@@ -1686,6 +1944,7 @@ class FormView {
         case 'paragraphs': {
           // Measured and checked as the server reads it (cleanText, public/rules.js).
           const text = cleanText(value);
+          if (!text && spec.requiredMsg) { fail(key, spec.requiredMsg); break; }
           // Unchanged text keeps the stored HTML on the server, which then neither measures it nor
           // checks it for secrets again.
           if (this.item && sameParagraphs(value, stored(key))) break;
@@ -1720,6 +1979,14 @@ class FormView {
         case 'radio':
           if (!value) fail(key, spec.requiredMsg);
           break;
+        case 'youtube': {
+          // The Worker stores the video id only (youtubeIdOf, public/rules.js). An item that plays
+          // a file of the club's own needs no YouTube link.
+          const text = cleanLine(value);
+          if (!text) { if (!(this.item && this.item.src)) fail(key, 'กรุณาใส่ลิงก์ YouTube ของรายการนี้'); }
+          else if (!youtubeIdOf(text)) fail(key, 'กรุณาใส่ลิงก์ YouTube หรือรหัสวิดีโอ 11 ตัวอักษร');
+          break;
+        }
         case 'list':
           // An item the stored list already has (in any place) is kept as it is.
           value.forEach((text, i) => {
@@ -1738,6 +2005,10 @@ class FormView {
               const kept = storedList(key).some((row) => isObject(row) && row[sub.key] === text);
               if (!text) { if (sub.requiredMsg) fail(path, sub.requiredMsg); }
               else if (sub.type === 'url') { const problem = urlProblem(text); if (problem) fail(path, problem); else secret(path, text, kept); }
+              else if (sub.type === 'sitelink') {
+                const problem = /^https:/i.test(text) ? urlProblem(text) : sitePathProblem(text);
+                if (problem) fail(path, problem); else secret(path, text, kept);
+              }
               else if (sub.max && text.length > sub.max) fail(path, V.tooLong(sub.max));
               else secret(path, text, kept);
             }
@@ -1752,6 +2023,9 @@ class FormView {
     // The site shows a profile page only for compiled entries with a bio.
     if (this.kind === 'teachers' && values.status === 'compiled' && !cleanText(values.bioText)) {
       fail('bioText', V.compiledNeedsBio);
+    }
+    if (this.kind === 'activities' && values.date && values.endDate && values.endDate.trim() < values.date.trim()) {
+      fail('endDate', 'วันสิ้นสุดต้องไม่ก่อนวันที่จัด');
     }
     return fields;
   }

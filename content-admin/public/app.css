@@ -194,9 +194,9 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 .hbtn:hover { background: rgba(247, 243, 234, .12); color: #fff; }
 .hbtn .ico { width: 1em; height: 1em; }
 
-/* tabs: three equal columns on phones (labels may wrap), a row of tabs from tablet up */
+/* tabs: two rows of four equal columns (labels may wrap), one row of all eight from 1100px up */
 .tabs { background: var(--ivory-2); border-bottom: 1px solid var(--line); }
-.tabs-inner { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tabs-inner { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .tab {
   display: flex;
   align-items: center;
@@ -218,8 +218,10 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 @media (min-width: 760px) {
   .header-tools { width: auto; flex-direction: row; align-items: center; gap: 1rem; }
   .who { text-align: right; }
+  .tab { padding: .35rem .6rem; font-size: 1rem; }
+}
+@media (min-width: 1100px) {
   .tabs-inner { display: flex; gap: .25rem; }
-  .tab { padding: .35rem 1.3rem; font-size: 1rem; }
 }
 
 /* ---------- session banner (sticks to the top while visible) ---------- */

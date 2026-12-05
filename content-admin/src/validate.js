@@ -28,9 +28,10 @@
  */
 
 import { KEY_ORDER, orderKeys } from './codec.js';
-import { paragraphsToText, textToParagraphs } from './text.js';
+import { articleHtmlToText, articleTextToHtml, paragraphsToText, textToParagraphs } from './text.js';
 import {
-  URL_MAX, cleanLine, cleanText, paragraphsSecretProblem, reservedIdProblem, secretProblem, urlProblem,
+  ARTICLE_TOPICS, URL_MAX, cleanLine, cleanText, paragraphsSecretProblem, reservedIdProblem, secretProblem, sitePathProblem,
+  urlProblem, youtubeIdOf,
 } from '../public/rules.js';
 
 /** Thrown by an apply() function when validation fails; the API answers 400 `invalid` with fields. */
@@ -45,9 +46,9 @@ export class ValidationError extends Error {
 }
 
 const ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const ID_MAX = Object.freeze({ teachers: 60, academic: 80 });
+const ID_MAX = Object.freeze({ teachers: 60, academic: 80, journals: 60, media: 80, activities: 80, articles: 80, teachings: 60 });
 
-/** true when `id` is a valid id for that kind ('teachers' or 'academic'). */
+/** true when `id` is a valid id for that kind (a key of KINDS in codec.js). */
 export function validateId(id, kind) {
   const max = Object.hasOwn(ID_MAX, kind) ? ID_MAX[kind] : undefined;
   if (max === undefined) throw new TypeError(`unknown content kind: ${String(kind)}`);
@@ -85,6 +86,27 @@ const MSG = Object.freeze({
   published: 'วันที่ไม่ถูกต้อง กรุณาใส่วันที่ที่มีอยู่จริงแบบ ปี-เดือน-วัน (ปี ค.ศ. 1900–2100) เช่น 2026-06-27',
   // The public citation is "authors. (year). title…": without a date it would read "()".
   publishedRequired: 'กรุณาใส่วันที่เผยแพร่',
+  journalName: 'กรุณากรอกชื่อวารสาร',
+  relatedTitle: 'กรุณากรอกชื่อบทความ',
+  relatedLink: 'กรุณาใส่ลิงก์ของบทความ',
+  linkLabel: 'กรุณากรอกชื่อลิงก์',
+  linkUrl: 'กรุณาใส่ลิงก์',
+  mediaType: 'กรุณาเลือกประเภทสื่อ',
+  mediaTitle: 'กรุณากรอกชื่อรายการ',
+  youtube: 'กรุณาใส่ลิงก์ YouTube หรือรหัสวิดีโอ 11 ตัวอักษร',
+  youtubeRequired: 'กรุณาใส่ลิงก์ YouTube ของรายการนี้',
+  activityTitle: 'กรุณากรอกชื่อกิจกรรม',
+  activityDate: 'กรุณาใส่วันที่จัด',
+  endDate: 'วันสิ้นสุดต้องไม่ก่อนวันที่จัด',
+  activityStatus: 'กรุณาเลือกการแสดงสถานะ',
+  articleTitle: 'กรุณากรอกชื่อบทความ',
+  topic: 'กรุณาเลือกหมวดธรรมะ',
+  articleDate: 'กรุณาใส่วันที่เผยแพร่',
+  excerpt: 'กรุณากรอกคำโปรย',
+  body: 'กรุณากรอกเนื้อหาบทความ',
+  pali: 'กรุณากรอกพุทธพจน์ภาษาบาลี',
+  thai: 'กรุณากรอกคำแปลภาษาไทย',
+  teachingSource: 'กรุณากรอกที่มา',
 });
 
 // ---------------------------------------------------------------- normalization
@@ -151,22 +173,22 @@ class Collector {
   }
 }
 
-function lineField(c, input, key, max, requiredMessage, existing) {
+function lineField(c, input, key, max, requiredMessage, existing, emptyValue = '') {
   const raw = asString(own(input, key));
   if (raw === null) return c.fail(key, MSG.type);
   const value = cleanLine(raw);
-  if (!value) return requiredMessage ? c.fail(key, requiredMessage) : c.empty(key, '');
+  if (!value) return requiredMessage ? c.fail(key, requiredMessage) : c.empty(key, emptyValue);
   if (value.length > max) return c.fail(key, MSG.tooLong(max));
   const secret = newSecretProblem(value, value === storedOf(existing, key));
   if (secret) return c.fail(key, secret);
   c.set(key, value);
 }
 
-function urlField(c, input, key, existing) {
+function urlField(c, input, key, existing, emptyValue = '') {
   const raw = asString(own(input, key));
   if (raw === null) return c.fail(key, MSG.type);
   const value = cleanLine(raw);
-  if (!value) return c.empty(key, '');
+  if (!value) return c.empty(key, emptyValue);
   const problem = urlProblem(value) || newSecretProblem(value, value === storedOf(existing, key));
   if (problem) return c.fail(key, problem);
   c.set(key, value); // stored as typed (not URL.href), so Thai paths stay readable in the file
@@ -506,4 +528,228 @@ function academicRules(c, input, existing) {
 /** AcademicInput -> { ok: true, value } | { ok: false, fields }. options: { existing, isCreate, id }. */
 export function validateAcademic(input, options) {
   return validateEntry('academic', input, options, academicRules, (id) => [['id', id]]);
+}
+
+// ---------------------------------------------------------------- shared by the other kinds
+
+/**
+ * An optional field whose stored "nothing" is null in its file (activities' endDate, media's
+ * recorded…): left empty, it is kept as null when the entry has the key.
+ */
+const NULL = null;
+
+/** A date YYYY-MM-DD, or empty. Returns the stored value ('' when empty or invalid). */
+function dateField(c, input, key, requiredMessage, emptyValue = '') {
+  const raw = asString(own(input, key));
+  if (raw === null) {
+    c.fail(key, MSG.type);
+    return '';
+  }
+  const value = cleanLine(raw);
+  if (!value) {
+    if (requiredMessage) c.fail(key, requiredMessage);
+    else c.empty(key, emptyValue);
+    return '';
+  }
+  if (!isRealDate(value)) {
+    c.fail(key, MSG.published);
+    return '';
+  }
+  c.set(key, value);
+  return value;
+}
+
+/** One of `choices` (input value -> stored value). Returns the input value, or '' when refused. */
+function choiceField(c, input, key, choices, message) {
+  const raw = asString(own(input, key));
+  const value = raw === null ? '' : cleanLine(raw);
+  if (!Object.hasOwn(choices, value)) {
+    c.fail(key, message);
+    return '';
+  }
+  c.set(key, choices[value]);
+  return value;
+}
+
+// ---------------------------------------------------------------- journals
+
+const JOURNAL_LINES = [
+  ['name', 300, MSG.journalName],
+  ['nameEn', 300],
+  ['office', 300],
+  ['issn', 120],
+  ['frequency', 120],
+  ['field', 200],
+  ['tci', 100],
+  ['language', 100],
+  ['scope', 2000],
+];
+
+function journalRules(c, input, existing) {
+  for (const [key, max, required] of JOURNAL_LINES) lineField(c, input, key, max, required, existing);
+  // A related article is a page of this site ({ title, href }) or a page of the journal ({ title, url }).
+  objectList(c, input, 'related', 30, (read, at) => {
+    const title = read('title');
+    const link = read('link');
+    if (!title && !link) return null;
+    if (!title) c.fail(`${at}.title`, MSG.relatedTitle);
+    else if (title.length > 500) c.fail(`${at}.title`, MSG.tooLong(500));
+    if (!link) {
+      c.fail(`${at}.link`, MSG.relatedLink);
+      return { title };
+    }
+    if (/^https:/i.test(link)) {
+      const problem = urlProblem(link);
+      if (problem) c.fail(`${at}.link`, problem);
+      return { title, url: link };
+    }
+    const problem = sitePathProblem(link);
+    if (problem) c.fail(`${at}.link`, problem);
+    return { title, href: link };
+  }, existing);
+  objectList(c, input, 'links', 30, (read, at) => {
+    const label = read('label');
+    const url = read('url');
+    if (!label && !url) return null;
+    if (!label) c.fail(`${at}.label`, MSG.linkLabel);
+    else if (label.length > 200) c.fail(`${at}.label`, MSG.tooLong(200));
+    if (!url) c.fail(`${at}.url`, MSG.linkUrl);
+    else {
+      const problem = urlProblem(url);
+      if (problem) c.fail(`${at}.url`, problem);
+    }
+    return { label, url };
+  }, existing);
+  urlField(c, input, 'url', existing);
+  urlField(c, input, 'currentUrl', existing);
+  urlField(c, input, 'archiveUrl', existing);
+  dateField(c, input, 'checked', null);
+}
+
+/** JournalInput -> { ok, value } | { ok: false, fields }. */
+export function validateJournal(input, options) {
+  return validateEntry('journals', input, options, journalRules, (id) => [['id', id]]);
+}
+
+// ---------------------------------------------------------------- media
+
+const MEDIA_TYPES = Object.freeze({ audio: 'audio', video: 'video' });
+const MEDIA_LINES = [
+  ['title', 300, MSG.mediaTitle],
+  ['speaker', 300],
+  ['source', 300],
+  ['description', 2000],
+];
+
+function mediaRules(c, input, existing) {
+  choiceField(c, input, 'type', MEDIA_TYPES, MSG.mediaType);
+  for (const [key, max, required] of MEDIA_LINES) lineField(c, input, key, max, required, existing);
+  lineField(c, input, 'duration', 20, null, existing, NULL);
+  lineField(c, input, 'recorded', 300, null, existing, NULL);
+  // A YouTube link (or the bare 11-character id); the site embeds youtube-nocookie.com with it.
+  const raw = asString(own(input, 'youtubeId'));
+  if (raw === null) return c.fail('youtubeId', MSG.type);
+  const typed = cleanLine(raw);
+  if (!typed) {
+    // An item that plays a file of the club's own (src) needs no YouTube link.
+    if (storedOf(existing, 'src')) c.empty('youtubeId', NULL);
+    else c.fail('youtubeId', MSG.youtubeRequired);
+    return;
+  }
+  const id = youtubeIdOf(typed);
+  if (!id) return c.fail('youtubeId', MSG.youtube);
+  c.set('youtubeId', id);
+}
+
+/** MediaInput -> { ok, value } | { ok: false, fields }. A new item gets src, poster null and sample false. */
+export function validateMedia(input, options) {
+  return validateEntry('media', input, options, mediaRules, (id) => [
+    ['id', id], ['src', null], ['poster', null], ['sample', false],
+  ]);
+}
+
+// ---------------------------------------------------------------- activities
+
+// "auto": the site works out upcoming/past from the dates (stored as null).
+const ACTIVITY_STATUS = Object.freeze({ auto: null, upcoming: 'upcoming', past: 'past' });
+
+function activityRules(c, input, existing) {
+  lineField(c, input, 'title', 300, MSG.activityTitle, existing);
+  const date = dateField(c, input, 'date', MSG.activityDate);
+  const endDate = dateField(c, input, 'endDate', null, NULL);
+  if (date && endDate && endDate < date) c.fail('endDate', MSG.endDate);
+  lineField(c, input, 'time', 100, null, existing, NULL);
+  lineField(c, input, 'location', 300, null, existing);
+  lineField(c, input, 'description', 3000, null, existing);
+  choiceField(c, input, 'status', ACTIVITY_STATUS, MSG.activityStatus);
+  urlField(c, input, 'link', existing, NULL);
+}
+
+/** ActivityInput -> { ok, value } | { ok: false, fields }. A new item gets image null and sample false. */
+export function validateActivity(input, options) {
+  return validateEntry('activities', input, options, activityRules, (id) => [
+    ['id', id], ['image', null], ['sample', false],
+  ]);
+}
+
+// ---------------------------------------------------------------- articles (คลังธรรมะ)
+
+const TOPIC_CHOICES = Object.freeze(Object.fromEntries(ARTICLE_TOPICS.map((t) => [t, t])));
+
+/**
+ * bodyText -> `body` HTML (see articleTextToHtml). Kept as stored when the text says the same, like
+ * htmlField; otherwise measured, checked for secrets as typed and as the HTML, and rebuilt.
+ */
+function articleBodyField(c, input, existing) {
+  const raw = asString(own(input, 'bodyText'));
+  if (raw === null) return c.fail('bodyText', MSG.type);
+  const text = cleanText(raw);
+  const stored = storedOf(existing, 'body');
+  const canonical = (t) => articleTextToHtml(t).replace(/\s+/g, ' ');
+  if (typeof stored === 'string' && canonical(text) === canonical(cleanText(articleHtmlToText(stored).text))) {
+    return c.set('body', stored);
+  }
+  if (!text) return c.fail('bodyText', MSG.body);
+  if (text.length > LIMITS.textTotal) return c.fail('bodyText', MSG.tooLong(LIMITS.textTotal));
+  const html = articleTextToHtml(text);
+  if (text.split(/\n\s*\n/).some((block) => block.length > LIMITS.paragraph)) {
+    return c.fail('bodyText', MSG.paragraph(LIMITS.paragraph));
+  }
+  const secret = secretProblem(text) || secretProblem(html);
+  if (secret) return c.fail('bodyText', secret);
+  c.set('body', html);
+}
+
+function articleRules(c, input, existing) {
+  lineField(c, input, 'title', 300, MSG.articleTitle, existing);
+  choiceField(c, input, 'topic', TOPIC_CHOICES, MSG.topic);
+  textList(c, input, 'tags', 20, 60, existing);
+  lineField(c, input, 'author', 150, null, existing);
+  lineField(c, input, 'teacher', 150, null, existing, NULL);
+  lineField(c, input, 'source', 300, null, existing);
+  textList(c, input, 'sources', 30, 400, existing);
+  dateField(c, input, 'date', MSG.articleDate);
+  lineField(c, input, 'excerpt', 600, MSG.excerpt, existing);
+  articleBodyField(c, input, existing);
+}
+
+/** ArticleInput -> { ok, value } | { ok: false, fields }. A new article gets image null, featured and sample false. */
+export function validateArticle(input, options) {
+  return validateEntry('articles', input, options, articleRules, (id) => [
+    ['id', id], ['image', null], ['featured', false], ['sample', false],
+  ]);
+}
+
+// ---------------------------------------------------------------- teachings (พุทธพจน์ on the home page)
+
+function teachingRules(c, input, existing) {
+  lineField(c, input, 'pali', 1000, MSG.pali, existing);
+  lineField(c, input, 'thai', 1000, MSG.thai, existing);
+  lineField(c, input, 'source', 300, MSG.teachingSource, existing);
+  lineField(c, input, 'topic', 60, null, existing);
+}
+
+/** TeachingInput -> { ok, value } | { ok: false, fields }. */
+export function validateTeaching(input, options) {
+  return validateEntry('teachings', input, options, teachingRules, (id) => [['id', id]]);
 }

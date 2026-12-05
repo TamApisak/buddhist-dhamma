@@ -11,12 +11,21 @@ success answers). Revised again on 1 Dec 2026: Azure Storage SAS links, one text
 Worker, and the note on formatted bio text; then Service Bus SAS tokens whose `sig` comes first, Azure
 connection-string keys, links with extra slashes, one bio secret check (with its HTML) for the UI and the Worker,
 spacing in the box after "load latest", the photo note's normalization, and a `<p>` with attributes as formatting.
+Revised on 5 Dec 2026: five more content kinds (journals, media, activities, Dhamma articles, teachings; §1, §6–§9).
 
 ## 1. Goal
 
-Club editors keep two kinds of site content up to date without a developer:
+Club editors keep the site's content lists up to date without a developer:
 - teacher biographies, in `content/teachers.js` (`window.TEACHERS`), with photos under `assets/images/teachers/`;
-- academic articles, in `content/academic.js` (`window.ACADEMIC`).
+- academic articles, in `content/academic.js` (`window.ACADEMIC`);
+- academic journals, in `content/journals.js` (`window.JOURNALS`, page journals.html);
+- Dhamma media (YouTube talks), in `content/media.js` (`window.MEDIA`, media.html);
+- activities, in `content/activities.js` (`window.ACTIVITIES`, activities.html);
+- Dhamma articles, in `content/articles.js` (`window.ARTICLES`, dhamma.html and article.html);
+- the Buddha's words on the home page, in `content/teachings.js` (`window.TEACHINGS`).
+
+Pages whose text lives in their HTML (about.html, kammathan.html, contact.html) and the site settings in
+`content/site.js` are not edited here (§16).
 
 These are the user's requirements and decisions:
 - Editors log in with their email address and receive a one-time code by email. There is no password.
@@ -39,19 +48,20 @@ editor's browser --HTTPS--> admin.kammathanclub.com
 GitHub TamApisak/buddhist-dhamma (main) --push--> existing Pages workflow --> https://kammathanclub.com
 ```
 
-- The public site stays static. The renderers (`js/teachers.js`, `js/teacher.js`, `js/academic.js`) do not change.
+- The public site stays static. The renderers (`js/teachers.js`, `js/teacher.js`, `js/academic.js` and the other pages'
+  scripts) do not change: the admin writes the same data shapes they already read.
 - The repository is public, so commit messages carry no personal data. The audit log holds the editor's email.
 
 ## 3. Layout and build ownership
 
-Everything lives in `content-admin/`. The exceptions are the two converted content files and one workflow file.
+Everything lives in `content-admin/`. The exceptions are the seven converted content files and one workflow file.
 
 | Path | Owner |
 |---|---|
 | `src/codec.js`, `src/text.js`, `src/validate.js`, `src/github.js` | core-data |
 | `dev/fake-github.mjs` | core-data |
-| `tools/content-format.mjs` and the conversion of `content/teachers.js` and `content/academic.js` | core-data |
-| `test/codec.test.mjs`, `test/text.test.mjs`, `test/validate.test.mjs`, `test/github.test.mjs`, `test/content-files.test.mjs` | core-data |
+| `tools/content-format.mjs` and the conversion of the content files (§8 `KINDS`) | core-data |
+| `test/codec.test.mjs`, `test/text.test.mjs`, `test/validate.test.mjs`, `test/github.test.mjs`, `test/content-files.test.mjs`, `test/kinds.test.mjs` | core-data |
 | `src/index.js`, `src/app.js`, `src/auth.js`, `src/http.js`, `src/image.js`, `src/audit.js`, `src/audit-do.js` | core-app |
 | `dev/dev-access.mjs`, `dev/fake-audit.mjs` | core-app |
 | `test/auth.test.mjs`, `test/image.test.mjs`, `test/audit.test.mjs`, `test/api.test.mjs` | core-app |
@@ -164,6 +174,9 @@ All bodies are JSON. `hash` is the entry hash from §8. Every write that changes
 | `GET /api/academic` | | `{ items: [AcademicView] }` | |
 | `PUT /api/academic/:id` | `{ baseHash, item: AcademicInput }` | `{ item: AcademicView, commitUrl, created }` | a new article goes first |
 | `DELETE /api/academic/:id` | `{ baseHash }` | `{ commitUrl }` | |
+| `GET /api/<kind>` | | `{ items: [View] }` | `<kind>`: journals, media, activities, articles, teachings |
+| `PUT /api/<kind>/:id` | `{ baseHash, item: Input }` | `{ item: View, commitUrl, created }` | new media, activities, articles and teachings go first; a new journal goes last |
+| `DELETE /api/<kind>/:id` | `{ baseHash }` | `{ commitUrl }` | |
 | `GET /api/history?limit=50` | | `{ items: [{ at, email, kind, id, action, commitUrl }] }` | newest first, limit at most 100 |
 
 - `:id` must pass the id rule (§7), or the request gets 400 `invalid`.
@@ -189,6 +202,20 @@ All bodies are JSON. `hash` is the entry hash from §8. Every write that changes
   - A new entry gets `featured: false` and `image: null`.
 - AcademicInput: `id` (create only), `type`, `title`, `titleEn`, `authors[{name,affiliation}]`, `journal`, `volume`,
   `issue`, `issueMonths`, `pages`, `published`, `issn`, `keywords[]`, `summary`, `url`, `pdf`, `rights`.
+- The other kinds' views are every stored field plus `hash`, except:
+  - JournalView: each `related` item is `{ title, link }`, where `link` is its stored `href` or `url`;
+  - ActivityView: a stored `status: null` (worked out from the dates) is shown as `"auto"`;
+  - ArticleView: `body` is replaced by `bodyText` and `bodyHasMarkup` (§9).
+- JournalInput: `id`, `name`, `nameEn`, `office`, `issn`, `frequency`, `field`, `tci`, `language`, `scope`,
+  `related[{title,link}]`, `links[{label,url}]`, `url`, `currentUrl`, `archiveUrl`, `checked`.
+- MediaInput: `id`, `type`, `title`, `speaker`, `duration`, `recorded`, `source`, `description`, `youtubeId` (a YouTube
+  link or the id). `src`, `poster` and `sample` are not inputs; a new item gets `src: null`, `poster: null`,
+  `sample: false`.
+- ActivityInput: `id`, `title`, `date`, `endDate`, `time`, `location`, `description`, `status` (`auto`, `upcoming`,
+  `past`), `link`. `image` and `sample` are not inputs (new: `null`, `false`).
+- ArticleInput: `id`, `title`, `topic`, `tags[]`, `author`, `teacher`, `source`, `sources[]`, `date`, `excerpt`,
+  `bodyText`. `image`, `featured` and `sample` are not inputs (new: `null`, `false`, `false`).
+- TeachingInput: `id`, `pali`, `thai`, `source`, `topic`.
 
 Error codes and their Thai messages (the server sends these):
 
@@ -303,7 +330,43 @@ Academic limits:
 - `keywords`: at most 20 of at most 100.
 - `url` and `pdf`: https, optional.
 
-`validateTeacher(input, { existing, isCreate, id })` and `validateAcademic(...)` return one of:
+Journal limits (`validateJournal`):
+- `name` is required, at most 300. At most: `nameEn`, `office` 300; `issn`, `frequency` 120; `field` 200; `tci`,
+  `language` 100; `scope` 2,000.
+- `related`: at most 30 of `{ title: required, at most 500; link: required }`. A link starting with `https:` follows
+  the URL rule and is stored as `{ title, url }`; any other link must be a page of this site (`sitePathProblem` in
+  `public/rules.js`: `name.html` with an optional `#anchor` or `?query`, nothing else) and is stored as
+  `{ title, href }`, which the page shows as a link within the site.
+- `links`: at most 30 of `{ label: required, at most 200; url: required https }`.
+- `url`, `currentUrl`, `archiveUrl`: https, optional. `checked`: a date, optional.
+- A new journal cannot take an element id of journals.html: `journal-list` or `journal-<n>-title`.
+
+Media limits (`validateMedia`):
+- `type` is `audio` or `video`. `title` is required, at most 300. At most: `speaker`, `source`, `recorded` 300;
+  `duration` 20; `description` 2,000. Empty `duration` and `recorded` are stored as `null`.
+- `youtubeId`: a YouTube link (`youtube.com/watch?v=`, `youtu.be/`, `/shorts/`, `/embed/`, `/live/`, on youtube.com,
+  www., m., music., or youtube-nocookie.com, https only) or the bare 11-character id; the id is stored. It is
+  required unless the stored item plays a file of its own (`src`).
+
+Activity limits (`validateActivity`):
+- `title` (at most 300) and `date` (a real date) are required. `endDate`: a date, not before `date`. At most: `time`
+  100, `location` 300, `description` 3,000. `link`: https. Empty `endDate`, `time` and `link` are stored as `null`.
+- `status`: `auto` (stored as `null`; the site works out upcoming or past from the dates), `upcoming` or `past`.
+
+Dhamma article limits (`validateArticle`):
+- `title` (at most 300), `topic`, `date` and `excerpt` (at most 600) and `bodyText` are required.
+- `topic` is one of `ARTICLE_TOPICS` in `public/rules.js`, which must equal `topics` in `content/site.js` (a test
+  checks it).
+- `tags`: at most 20 of at most 60. `sources`: at most 30 of at most 400. `author` at most 150, `teacher` at most 150
+  (empty: `null`), `source` at most 300.
+- `bodyText`: at most 20,000 characters, each block at most 4,000; stored as HTML (§9).
+
+Teaching limits (`validateTeaching`): `pali` and `thai` (at most 1,000 each) and `source` (at most 300) are required;
+`topic` at most 60.
+
+Ids: 3–60 characters for journals and teachings, 3–80 for media, activities and articles.
+
+`validateTeacher(input, { existing, isCreate, id })`, `validateAcademic(...)` and the five above return one of:
 - `{ ok: true, value }`, where `value` is the full entry to store, merged onto `existing`;
 - `{ ok: false, fields }`.
 
@@ -336,8 +399,17 @@ window.TEACHERS = [
     bio, teaching, works, disciples, sources.
   - Academic: id, type, title, titleEn, authors, journal, volume, issue, issueMonths, pages, published, issn, keywords,
     summary, url, pdf, rights.
+  - Journals: id, name, nameEn, office, issn, frequency, field, tci, language, scope, related, links, url, currentUrl,
+    archiveUrl, checked.
+  - Media: id, type, title, speaker, duration, recorded, source, description, youtubeId, src, poster, sample.
+  - Activities: id, title, date, endDate, time, location, description, status, image, link, sample.
+  - Articles: id, title, topic, tags, author, teacher, source, sources, date, excerpt, image, featured, sample, body.
+  - Teachings: id, pali, thai, source, topic.
   Existing entries keep their key order. Only new entries are ordered.
-- `KINDS = { teachers: { path: 'content/teachers.js', global: 'TEACHERS' }, academic: { path: 'content/academic.js', global: 'ACADEMIC' } }`.
+- `KINDS` maps each kind to its file and global: teachers (`content/teachers.js`, `TEACHERS`), academic
+  (`content/academic.js`, `ACADEMIC`), journals (`content/journals.js`, `JOURNALS`), media (`content/media.js`,
+  `MEDIA`), activities (`content/activities.js`, `ACTIVITIES`), articles (`content/articles.js`, `ARTICLES`) and
+  teachings (`content/teachings.js`, `TEACHINGS`).
 
 One-time conversion (`tools/content-format.mjs convert`):
 - Evaluate the current file in a `node:vm` context that has only `window = {}`.
@@ -348,7 +420,8 @@ One-time conversion (`tools/content-format.mjs convert`):
 - Move the in-array comment of teachers.js (the line about the disciples' pending entries) into the header.
 - Verify that the converted data deep-equals the evaluated original, and that `node --check` passes.
 
-`tools/content-format.mjs check` parses both files with the codec and fails on a format error. It is also a test.
+`tools/content-format.mjs check` parses every file of `KINDS` with the codec and fails on a format error. It also
+warns about entries an unchanged save would refuse or rewrite. It is also a test.
 
 ## 9. Text and HTML (`src/text.js`)
 
@@ -372,6 +445,17 @@ One-time conversion (`tools/content-format.mjs convert`):
   makes the same comparison (`sameParagraphs` in `public/form-diff.js`: whitespace runs and U+00A0 count as one
   space), also when it decides which fields the editor changed for the box after "load latest" (§13).
 - Raw HTML is never accepted from a client. bio and teaching are inserted as HTML by `js/teacher.js`.
+
+A Dhamma article's `body` (inserted as HTML by `js/article.js`) has a richer text form, `articleTextToHtml` and
+`articleHtmlToText` in `src/text.js`. Blocks are separated by blank lines:
+- `## ` and `### ` start an `<h2>` and an `<h3>`;
+- lines starting with `- ` make a `<ul>`, lines starting with `1. ` (any number) an `<ol>`;
+- lines starting with `> ` make a `<blockquote>`: `> บาลี: …` becomes `<p class="pali">`, `> — …` a `<cite>`, any other
+  line a `<p>`;
+- any other block is a `<p>`, its lines joined with a space;
+- in any block, `**text**` becomes `<strong>`; everything is escaped first.
+`articleHtmlToText` reads that subset back and sets `hasMarkup` for anything else. A body whose text says the same as
+the stored HTML keeps the HTML, like a bio.
 
 ## 10. Writing to GitHub (`src/github.js`)
 
@@ -512,9 +596,13 @@ General:
 Screens:
 - **Header:** "ระบบผู้ดูแลเนื้อหา", the club name, the signed-in email, "ดูเว็บไซต์" (SITE_URL), and "ออกจากระบบ"
   (`/cdn-cgi/access/logout`).
-- **Tabs:** ครูบาอาจารย์ / บทความวิชาการ / ประวัติการแก้ไข.
+- **Tabs:** ครูบาอาจารย์ / บทความวิชาการ / วารสารวิชาการ / สื่อธรรมะ / กิจกรรม / บทความธรรมะ / พุทธพจน์ / ประวัติการแก้ไข
+  (two rows of four equal columns, one row of all eight from 1100 px).
 - **List:** a card per entry, with its name or title, a status badge (มีประวัติแล้ว / รอประวัติ), a photo
   thumbnail, and "แก้ไข". A primary "+ เพิ่มครูบาอาจารย์" / "+ เพิ่มบทความ" button.
+  - The other kinds share one card (`entryCard`): the name or title, a short line of details, a "ตัวอย่าง" badge for
+    an entry with `sample: true`, and "แก้ไข". Each kind's form is declared in `public/app.js` (`KINDS` and its
+    field specs); field types include a YouTube link (`youtube`) and a site-or-https link (`sitelink`).
 - **Form:** labelled fields with hints, from the labels in §13.1.
   - Repeatable rows have add and remove buttons: works, disciples, sources, authors, keywords.
   - A bio paragraph hint: "เว้นบรรทัดว่างระหว่างย่อหน้า".
@@ -527,7 +615,8 @@ Screens:
   The photo actions are available only for a saved entry.
 - **After a save:** a toast "บันทึกแล้ว เว็บไซต์จะอัปเดตภายในราว 2–10 นาที", with a link to the public page
   (`teacher.html?id=<id>` for a compiled teacher, `teachers.html` for a pending one, `academic.html#<id>` for an
-  article).
+  article, `journals.html#<id>` for a journal, `article.html?id=<id>` for a Dhamma article, the list page for media
+  and activities, and the home page for a teaching).
 - **Toasts:** one at a time (a new one replaces the old), at the bottom of the screen, just above the sticky save bar
   when a form is open (never over it), compact, for 7 seconds (longer while pointed at or focused), with a close
   button. A toast goes away as soon as the editor focuses a field, so it never sits over what is being typed.
@@ -722,6 +811,7 @@ Articles:
 
 These wait for later:
 - PDF hosting for articles (user decision 5 is still open; today only links);
-- editing `content/journals.js` or activities;
+- editing the pages whose text lives in their HTML (about.html, kammathan.html, contact.html) and `content/site.js`;
+- photos for activities, articles and media posters (their `image`/`poster` stay as stored);
 - reordering entries;
 - a preview before publishing.

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Format tool for content/teachers.js and content/academic.js (DESIGN.md §8).
+ * Format tool for the content files the admin edits (KINDS in src/codec.js, DESIGN.md §8):
+ * content/teachers.js, academic.js, journals.js, media.js, activities.js, articles.js, teachings.js.
  *
  *   node content-admin/tools/content-format.mjs check
  *       Parses both files with the codec (src/codec.js) and checks that they are in the canonical
@@ -27,8 +28,21 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import vm from 'node:vm';
 import { FormatError, KINDS, parseContentFile, serializeContentFile } from '../src/codec.js';
-import { paragraphsToText } from '../src/text.js';
-import { validateAcademic, validateTeacher } from '../src/validate.js';
+import { articleHtmlToText, paragraphsToText } from '../src/text.js';
+import {
+  validateAcademic, validateActivity, validateArticle, validateJournal, validateMedia, validateTeacher, validateTeaching,
+} from '../src/validate.js';
+
+/** The admin's validator for each content file, by its global name. */
+const VALIDATORS = Object.freeze({
+  TEACHERS: validateTeacher,
+  ACADEMIC: validateAcademic,
+  JOURNALS: validateJournal,
+  MEDIA: validateMedia,
+  ACTIVITIES: validateActivity,
+  ARTICLES: validateArticle,
+  TEACHINGS: validateTeaching,
+});
 
 export const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -294,6 +308,17 @@ export function checkText(text, globalName) {
 
 /** What the editor UI sends back for a stored entry when nothing is changed. */
 function unchangedInput(globalName, entry) {
+  if (globalName === 'JOURNALS') {
+    const related = Array.isArray(entry.related)
+      ? entry.related.map((r) => ({ title: r.title ?? '', link: r.href || r.url || '' }))
+      : entry.related;
+    return { ...entry, related };
+  }
+  if (globalName === 'ACTIVITIES') return { ...entry, status: entry.status ?? 'auto' };
+  if (globalName === 'ARTICLES') {
+    const { body, ...rest } = entry;
+    return { ...rest, bodyText: articleHtmlToText(body).text };
+  }
   if (globalName !== 'TEACHERS') return { ...entry };
   const s = (key) => entry[key] ?? '';
   return {
@@ -310,7 +335,7 @@ function unchangedInput(globalName, entry) {
  * rewritten (for example whitespace the admin normalizes).
  */
 export function saveProblems(globalName, items) {
-  const validate = globalName === 'TEACHERS' ? validateTeacher : validateAcademic;
+  const validate = VALIDATORS[globalName];
   const problems = [];
   items.forEach((entry, i) => {
     const id = typeof entry.id === 'string' ? entry.id : `รายการที่ ${i + 1}`;

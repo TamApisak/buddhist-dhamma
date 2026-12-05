@@ -1,5 +1,5 @@
 /**
- * Codec for the two content files the admin edits (DESIGN.md §8).
+ * Codec for the content files the admin edits (KINDS below; DESIGN.md §8).
  *
  * The canonical file is one block comment (the Thai header), a newline, and one assignment whose
  * right-hand side is JSON:
@@ -22,6 +22,11 @@
 export const KINDS = Object.freeze({
   teachers: Object.freeze({ path: 'content/teachers.js', global: 'TEACHERS' }),
   academic: Object.freeze({ path: 'content/academic.js', global: 'ACADEMIC' }),
+  journals: Object.freeze({ path: 'content/journals.js', global: 'JOURNALS' }),
+  media: Object.freeze({ path: 'content/media.js', global: 'MEDIA' }),
+  activities: Object.freeze({ path: 'content/activities.js', global: 'ACTIVITIES' }),
+  articles: Object.freeze({ path: 'content/articles.js', global: 'ARTICLES' }),
+  teachings: Object.freeze({ path: 'content/teachings.js', global: 'TEACHINGS' }),
 });
 
 /** Canonical key order per kind (orderKeys, and where validate.js inserts a key an entry lacks). */
@@ -34,6 +39,22 @@ export const KEY_ORDER = Object.freeze({
     'id', 'type', 'title', 'titleEn', 'authors', 'journal', 'volume', 'issue', 'issueMonths', 'pages',
     'published', 'issn', 'keywords', 'summary', 'url', 'pdf', 'rights',
   ]),
+  journals: Object.freeze([
+    'id', 'name', 'nameEn', 'office', 'issn', 'frequency', 'field', 'tci', 'language', 'scope',
+    'related', 'links', 'url', 'currentUrl', 'archiveUrl', 'checked',
+  ]),
+  media: Object.freeze([
+    'id', 'type', 'title', 'speaker', 'duration', 'recorded', 'source', 'description', 'youtubeId',
+    'src', 'poster', 'sample',
+  ]),
+  activities: Object.freeze([
+    'id', 'title', 'date', 'endDate', 'time', 'location', 'description', 'status', 'image', 'link', 'sample',
+  ]),
+  articles: Object.freeze([
+    'id', 'title', 'topic', 'tags', 'author', 'teacher', 'source', 'sources', 'date', 'excerpt', 'image',
+    'featured', 'sample', 'body',
+  ]),
+  teachings: Object.freeze(['id', 'pali', 'thai', 'source', 'topic']),
 });
 
 /** The content file is not in the canonical form. The API maps it to 409 `format`. */

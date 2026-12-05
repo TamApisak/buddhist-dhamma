@@ -1,5 +1,6 @@
 /**
- * Plain text <-> the small HTML subset stored in content/teachers.js (`bio`, `teaching`).
+ * Plain text <-> the small HTML subsets stored in content/teachers.js (`bio`, `teaching`) and
+ * content/articles.js (`body`, articleTextToHtml / articleHtmlToText).
  *
  * The public page js/teacher.js inserts `bio` and `teaching` as HTML, so the admin never accepts
  * HTML from a client (DESIGN.md §9). It stores only <p> paragraphs that it built itself from
@@ -11,6 +12,8 @@
  * in Node.
  * Invisible characters are always written as \u{…} escapes, never raw, in this file.
  */
+
+import { escapeHtml } from '../public/rules.js';
 
 export { escapeHtml, textToParagraphs } from '../public/rules.js';
 
@@ -86,4 +89,132 @@ export function paragraphsToText(html) {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   return { text, hasMarkup };
+}
+
+// ---------------------------------------------------------------- article bodies
+
+/*
+ * content/articles.js `body` is HTML that js/article.js inserts as it is. The editor never sends
+ * HTML: it edits plain text with a few marks, and the Worker builds the HTML from escaped text.
+ *
+ *   ## หัวข้อ              <h2>          ### หัวข้อย่อย      <h3>
+ *   - ข้อ (every line)     <ul><li>      1. ข้อ (every line)  <ol><li>
+ *   > ข้อความ (every line) <blockquote>: "> บาลี: …" <p class="pali">, "> — …" <cite>, others <p>
+ *   **คำ**                 <strong> (anywhere)
+ *   anything else          <p>, its lines joined with a space
+ * Blocks are separated by blank lines.
+ */
+
+const ARTICLE_BLOCK = new RegExp(String.raw`<(p|h2|h3|ul|ol|blockquote)(\s${TAG_BODY})?>([\s\S]*?)<\/\1\s*>`, 'gi');
+const ARTICLE_ITEM = new RegExp(String.raw`<li(\s${TAG_BODY})?>([\s\S]*?)<\/li\s*>`, 'gi');
+const QUOTE_PART = new RegExp(String.raw`<(p|cite)(\s${TAG_BODY})?>([\s\S]*?)<\/\1\s*>`, 'gi');
+const PALI_CLASS = /^\s+class\s*=\s*(?:"pali"|'pali'|pali)\s*$/i;
+const PALI_MARK = 'บาลี:';
+const UL_LINE = /^[-•*]\s+/;
+const OL_LINE = /^\d{1,3}[.)]\s+/;
+const QUOTE_LINE = /^>\s?/;
+const CITE_LINE = /^(?:—|--)\s*/;
+
+/** Inline HTML -> text: <strong> becomes **…**, every other tag is dropped (and counts as markup). */
+function inlineToText(html, flags) {
+  const out = html.replace(ANY_TAG, (m, slash, name) => {
+    if (name && name.toLowerCase() === 'strong' && !(slash === '' && ATTRIBUTE.test(m.slice(7, -1)))) return '**';
+    if (name && name.toLowerCase() === 'br') return ' ';
+    flags.hasMarkup = true;
+    return '';
+  });
+  return decodeEntities(out).replace(/\s+/g, ' ').trim();
+}
+
+/** Stored article HTML -> { text, hasMarkup }. hasMarkup: something the text form cannot hold. */
+export function articleHtmlToText(html) {
+  if (typeof html !== 'string') return { text: '', hasMarkup: false };
+  const flags = { hasMarkup: false };
+  const blocks = [];
+  let last = 0;
+  const leftover = (piece) => {
+    if (!piece.trim()) return;
+    flags.hasMarkup = true;
+    const text = paragraphsToText(piece).text;
+    if (text) blocks.push(text);
+  };
+  for (const m of html.matchAll(ARTICLE_BLOCK)) {
+    leftover(html.slice(last, m.index));
+    last = m.index + m[0].length;
+    const tag = m[1].toLowerCase();
+    const attrs = m[2] || '';
+    const inner = m[3];
+    if (attrs.trim()) flags.hasMarkup = true;
+    if (tag === 'p') blocks.push(inlineToText(inner, flags));
+    else if (tag === 'h2') blocks.push('## ' + inlineToText(inner, flags));
+    else if (tag === 'h3') blocks.push('### ' + inlineToText(inner, flags));
+    else if (tag === 'ul' || tag === 'ol') {
+      const items = [];
+      let rest = inner;
+      for (const li of inner.matchAll(ARTICLE_ITEM)) {
+        if (li[1] && li[1].trim()) flags.hasMarkup = true;
+        items.push(inlineToText(li[2], flags));
+        rest = rest.replace(li[0], '');
+      }
+      if (rest.trim()) flags.hasMarkup = true;
+      blocks.push(items.map((t, i) => (tag === 'ul' ? '- ' : `${i + 1}. `) + t).join('\n'));
+    } else {
+      const lines = [];
+      let rest = inner;
+      for (const part of inner.matchAll(QUOTE_PART)) {
+        const text = inlineToText(part[3], flags);
+        if (part[1].toLowerCase() === 'cite') lines.push('> — ' + text);
+        else if (part[2] && PALI_CLASS.test(part[2])) lines.push(`> ${PALI_MARK} ` + text);
+        else {
+          if (part[2] && part[2].trim()) flags.hasMarkup = true;
+          lines.push('> ' + text);
+        }
+        rest = rest.replace(part[0], '');
+      }
+      if (rest.trim()) {
+        flags.hasMarkup = true;
+        const text = inlineToText(rest, flags);
+        if (text) lines.push('> ' + text);
+      }
+      blocks.push(lines.join('\n'));
+    }
+  }
+  leftover(html.slice(last));
+  const text = blocks.filter(Boolean).join('\n\n');
+  return { text, hasMarkup: flags.hasMarkup };
+}
+
+/** Escaped text with **…** turned into <strong>. An unpaired ** stays as it is. */
+function inlineHtml(text) {
+  return escapeHtml(text).replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '<strong>$1</strong>');
+}
+
+/** Article text (as cleanText reads it) -> the HTML to store. */
+export function articleTextToHtml(text) {
+  if (text == null) return '';
+  const blocks = String(text)
+    .replace(/\r\n?|\u{2028}/gu, '\n')
+    .replace(/\u{2029}/gu, '\n\n')
+    .split(/\n(?:[^\S\n]*\n)+/)
+    .map((block) => block.split('\n').map((line) => line.trim()).filter(Boolean))
+    .filter((lines) => lines.length);
+  const out = [];
+  for (const lines of blocks) {
+    const first = lines[0];
+    if (/^###\s+/.test(first)) out.push(`<h3>${inlineHtml(lines.join(' ').replace(/^###\s+/, ''))}</h3>`);
+    else if (/^##\s+/.test(first)) out.push(`<h2>${inlineHtml(lines.join(' ').replace(/^##\s+/, ''))}</h2>`);
+    else if (lines.every((l) => QUOTE_LINE.test(l))) {
+      const parts = lines.map((l) => l.replace(QUOTE_LINE, '').trim()).filter(Boolean).map((l) => {
+        if (CITE_LINE.test(l)) return `<cite>${inlineHtml(l.replace(CITE_LINE, ''))}</cite>`;
+        if (l.startsWith(PALI_MARK)) return `<p class="pali">${inlineHtml(l.slice(PALI_MARK.length).trim())}</p>`;
+        return `<p>${inlineHtml(l)}</p>`;
+      });
+      out.push(`<blockquote>${parts.join('')}</blockquote>`);
+    } else if (lines.every((l) => UL_LINE.test(l))) {
+      out.push(`<ul>\n${lines.map((l) => `<li>${inlineHtml(l.replace(UL_LINE, ''))}</li>`).join('\n')}\n</ul>`);
+    } else if (lines.every((l) => OL_LINE.test(l))) {
+      out.push(`<ol>\n${lines.map((l) => `<li>${inlineHtml(l.replace(OL_LINE, ''))}</li>`).join('\n')}\n</ol>`);
+    } else out.push(`<p>${inlineHtml(lines.join(' '))}</p>`);
+  }
+  return out.join('\n');
 }

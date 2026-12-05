@@ -15,7 +15,11 @@
  *                                  the HTML the Worker stores for a bio or teaching (src/text.js
  *                                  re-exports it), and the secret check of a changed bio or
  *                                  teaching, as typed and as that HTML;
- *   - reservedIdProblem(id, kind)  an article id that academic.html already uses for an element.
+ *   - reservedIdProblem(id, kind)  an entry id that academic.html or journals.html already uses
+ *                                  for an element;
+ *   - sitePathProblem(text)        a link to a page of this site ("academic.html#jmcr-9-3-836");
+ *   - youtubeIdOf(text)            the video id in a YouTube link (or a bare id);
+ *   - ARTICLE_TOPICS               the topics of content/articles.js (content/site.js `topics`).
  * Plain ES2022 with no DOM, Node or Workers APIs: the UI loads this file as /rules.js and the
  * Worker bundles it. No lookbehind assertions: Safari before 16.4 cannot parse them, and the UI
  * must still load there. Never write a real or realistic secret into this file or its tests:
@@ -32,7 +36,47 @@ export const RULE_MESSAGES = Object.freeze({
   urlCredentials: 'ลิงก์ต้องไม่มีชื่อผู้ใช้หรือรหัสผ่าน',
   urlTooLong: 'ลิงก์ยาวเกิน 2,000 ตัวอักษร',
   idReserved: 'รหัสนี้ตรงกับชื่อที่หน้าเว็บใช้อยู่แล้ว กรุณาตั้งรหัสอื่น',
+  sitePath: 'ใส่ลิงก์เต็มที่ขึ้นต้นด้วย https:// หรือชื่อหน้าในเว็บไซต์ชมรม เช่น academic.html#jmcr-9-3-836',
 });
+
+/**
+ * The topics an article of content/articles.js can have: the filter chips of dhamma.html come
+ * from content/site.js `topics`, so this list must stay the same as that one.
+ */
+export const ARTICLE_TOPICS = Object.freeze(['ศีล', 'สมาธิ', 'ปัญญา', 'การเจริญสติ', 'ธรรมะในชีวิตประจำวัน']);
+
+/**
+ * A link to a page of this site, written as the site writes them: a page file name, then
+ * optionally "#anchor" or "?query" (journals' related articles, { title, href }). Null when it is
+ * one, else the Thai message.
+ */
+export function sitePathProblem(text) {
+  const s = String(text ?? '');
+  return /^[a-z0-9][a-z0-9-]{0,60}\.html(?:[?#][A-Za-z0-9._~=&%-]{1,200})?$/.test(s) ? null : RULE_MESSAGES.sitePath;
+}
+
+const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'www.youtube-nocookie.com', 'youtube-nocookie.com']);
+
+/**
+ * The 11-character video id of a YouTube link (watch?v=, youtu.be/, /shorts/, /embed/, /live/),
+ * or of a bare id; null when there is none. The site only stores the id (content/media.js).
+ */
+export function youtubeIdOf(text) {
+  const s = String(text ?? '').trim();
+  if (YOUTUBE_ID.test(s)) return s;
+  if (urlProblem(s)) return null;
+  const url = new URL(s);
+  if (!YOUTUBE_HOSTS.has(url.hostname.toLowerCase())) return null;
+  let id = null;
+  if (url.hostname.toLowerCase() === 'youtu.be') id = url.pathname.split('/')[1];
+  else if (url.pathname === '/watch') id = url.searchParams.get('v');
+  else {
+    const m = /^\/(?:shorts|embed|live|v)\/([^/?#]+)/.exec(url.pathname);
+    if (m) id = m[1];
+  }
+  return id && YOUTUBE_ID.test(id) ? id : null;
+}
 
 /**
  * The Thai message for a value with a secret-looking part, naming that part, for example
@@ -345,14 +389,16 @@ export function paragraphsSecretProblem(text) {
 // ---------------------------------------------------------------- ids
 
 /**
- * Element ids of academic.html: an article is rendered as <article id="<its id>">, so its id
- * must not repeat one of these (main.js finds its toast by id, the skip link jumps to #main,
- * and each card's heading is "paper-<n>-title").
+ * Element ids of academic.html and journals.html: an article or a journal is rendered as
+ * <article id="<its id>">, so its id must not repeat one of these (main.js finds its toast by id,
+ * the skip link jumps to #main, and each card's heading is "paper-<n>-title" or
+ * "journal-<n>-title").
  */
 const PAGE_IDS = Object.freeze({
   academic: new Set(['main', 'site-header', 'site-footer', 'site-nav', 'site-toast', 'academic-list']),
+  journals: new Set(['main', 'site-header', 'site-footer', 'site-nav', 'site-toast', 'journal-list']),
 });
-const GENERATED_IDS = Object.freeze({ academic: /^paper-\d+-title$/ });
+const GENERATED_IDS = Object.freeze({ academic: /^paper-\d+-title$/, journals: /^journal-\d+-title$/ });
 
 /** The Thai message when a new entry's id is one the public page uses itself, or null. */
 export function reservedIdProblem(id, kind) {

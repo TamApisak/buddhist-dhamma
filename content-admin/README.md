@@ -2,7 +2,19 @@
 
 บันทึกสำหรับผู้ดูแลระบบและนักพัฒนา
 
-ระบบนี้ให้ผู้แก้ไขของชมรมปรับ **ประวัติครูบาอาจารย์** (`content/teachers.js` และรูปใน `assets/images/teachers/`) และ **บทความวิชาการ** (`content/academic.js`) ได้เองที่ <https://admin.kammathanclub.com>
+ระบบนี้ให้ผู้แก้ไขของชมรมปรับเนื้อหาของเว็บไซต์ได้เองที่ <https://admin.kammathanclub.com>
+
+| แท็บ | ไฟล์ | หน้าเว็บ |
+|---|---|---|
+| ครูบาอาจารย์ | `content/teachers.js` และรูปใน `assets/images/teachers/` | teachers.html, teacher.html |
+| บทความวิชาการ | `content/academic.js` | academic.html |
+| วารสารวิชาการ | `content/journals.js` | journals.html |
+| สื่อธรรมะ | `content/media.js` (ลิงก์ YouTube) | media.html |
+| กิจกรรม | `content/activities.js` | activities.html และหน้าแรก |
+| บทความธรรมะ | `content/articles.js` | dhamma.html, article.html |
+| พุทธพจน์ | `content/teachings.js` | หน้าแรก |
+
+หน้าที่ข้อความอยู่ใน HTML (about.html, kammathan.html, contact.html) และการตั้งค่าใน `content/site.js` ยังแก้ผ่านระบบนี้ไม่ได้
 
 - เข้าสู่ระบบด้วยอีเมลผ่าน Cloudflare Access (รหัสยืนยันทางอีเมล ไม่มีรหัสผ่าน)
 - Cloudflare Worker `kammathan-content-admin` ตรวจโทเค็นของ Access ซ้ำ และตรวจรายชื่อ `EDITOR_EMAILS`
@@ -40,7 +52,7 @@ node content-admin/dev/serve.mjs
 เปิด <http://localhost:8797>
 
 - ระบบจริงทำงานกับของจำลอง: Access จำลองลงชื่อให้ `editor@example.com` ทุกคำขอ
-- GitHub จำลองเริ่มจากไฟล์ `content/teachers.js` และ `content/academic.js` ในเครื่อง
+- GitHub จำลองเริ่มจากไฟล์เนื้อหาทั้ง 7 ไฟล์ใน `content/` ของเครื่อง
 - **การบันทึกอยู่ในหน่วยความจำเท่านั้น** ไม่แก้ไฟล์ใน repository และไม่ติดต่อ GitHub จริง
 - กด Ctrl+C เพื่อหยุด
 
@@ -57,7 +69,7 @@ node content-admin/dev/serve.mjs
 ```bash
 node content-admin/tools/run-tests.mjs              # ทุกไฟล์ใน test/
 node content-admin/tools/run-tests.mjs api auth     # เฉพาะไฟล์ที่ชื่อมีคำว่า api หรือ auth
-node content-admin/tools/content-format.mjs check   # ตรวจรูปแบบไฟล์เนื้อหาทั้งสองไฟล์
+node content-admin/tools/content-format.mjs check   # ตรวจรูปแบบไฟล์เนื้อหาทั้ง 7 ไฟล์
 ```
 
 - `check` แจ้ง `WARN` สำหรับรายการที่ระบบบันทึกไม่ได้ตามที่เป็นอยู่ (พร้อมช่องที่ต้องแก้) หรือจะเขียนใหม่เมื่อบันทึกครั้งถัดไป คำเตือนไม่ทำให้คำสั่งล้มเหลว

@@ -217,6 +217,14 @@ describe('content-format convert', () => {
     assert.ok(buildHeader('/* x */', ['มี */ ในข้อความ']).length > 0);
   });
 
+  /** The content files a test does not care about: valid, empty lists. */
+  const writeOtherKinds = (root, skip) => {
+    for (const { path: rel, global } of Object.values(KINDS)) {
+      if (skip.includes(global)) continue;
+      writeFileSync(path.join(root, rel), serializeContentFile(buildHeader('/* ทดสอบ */'), global, []));
+    }
+  };
+
   test('the command converts files in place, verifies them, and a second run changes nothing', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'content-format-test-'));
     try {
@@ -224,6 +232,7 @@ describe('content-format convert', () => {
       const legacyAcademic = 'window.ACADEMIC = [\n  { id: "jmcr-1-2-3", title: \'ชื่อ\', volume: 9, authors: [{ name: "ก" }], },\n];\n';
       writeFileSync(path.join(root, 'content/teachers.js'), LEGACY_TEACHERS);
       writeFileSync(path.join(root, 'content/academic.js'), legacyAcademic);
+      writeOtherKinds(root, ['TEACHERS', 'ACADEMIC']);
       const dry = spawnSync(process.execPath, [TOOL, 'convert', '--dry-run', '--root', root], { encoding: 'utf8' });
       assert.equal(dry.status, 0, dry.stdout + dry.stderr);
       assert.equal(readFileSync(path.join(root, 'content/teachers.js'), 'utf8'), LEGACY_TEACHERS, 'a dry run writes nothing');
@@ -264,6 +273,7 @@ describe('content-format convert', () => {
       writeFileSync(path.join(root, 'content/teachers.js'), serializeContentFile(header, 'TEACHERS', teachers));
       // Every article deleted through the admin: a valid, empty list.
       writeFileSync(path.join(root, 'content/academic.js'), serializeContentFile(header, 'ACADEMIC', []));
+      writeOtherKinds(root, ['TEACHERS', 'ACADEMIC']);
       let run = check();
       assert.equal(run.status, 0, run.stdout + run.stderr);
       assert.match(run.stdout, /OK {4}content\/academic\.js \(0 รายการ\)/);
