@@ -1,0 +1,716 @@
+/* =====================================================================
+   หน้าวารสาร (journals.html) — ชั้นหนังสือ ห้องสมุดวัดที่สงบ
+   กระดาษสีงาช้าง เขียวป่า ทองหม่น ปกวารสารตั้งบนชั้นไม้สีทอง
+   โหลดเฉพาะหน้า journals.html ต่อจาก css/style.css (ใช้สีและตัวแปรจากไฟล์นั้น)
+   ทุกคลาสขึ้นต้นด้วย .cj- (club journal) เพื่อไม่ให้ชนกับ css/style.css
+   ===================================================================== */
+/* สีแผ่นไม้ของชั้นวางและแท่นวางหนังสือ (ใช้เฉพาะหน้านี้) */
+:root {
+  --cj-wood-hi: #F4E7C6;
+  --cj-wood-top: #DFC690;
+  --cj-wood: var(--gold-500);
+  --cj-wood-mid: #A07E48;
+  --cj-wood-lo: #7D6036;
+}
+
+.cj-nw { white-space: nowrap; }
+/* กลุ่มคำที่ควรอยู่บรรทัดเดียวกันเมื่อพอดี (ถ้ายาวเกินบรรทัดจะตัดภายในกลุ่มได้ ไม่ล้นจอ) */
+.cj-kw { display: inline-block; max-width: 100%; }
+/* ส่วนหัวเว็บติดขอบบน: html มี scroll-padding-top อยู่แล้ว ให้เว้นเพิ่มอีกเล็กน้อย */
+.cj-anchor { scroll-margin-top: .75rem; }
+
+/* ---------- หนังสือ (ปกวารสาร) ---------- */
+.cj-book {
+  position: relative;
+  display: block;
+  aspect-ratio: 906 / 1280;
+  border-radius: 2px 5px 5px 2px;
+  background: var(--ivory-3);
+  transform-origin: 50% 100%;
+  transition: transform .5s var(--ease);
+}
+.cj-book img { display: block; width: 100%; height: 100%; border-radius: inherit; }
+/* รอยพับสันหนังสือด้านซ้าย */
+.cj-book::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 8%;
+  z-index: 1;
+  border-radius: 2px 0 0 2px;
+  background: linear-gradient(90deg, rgba(20, 14, 8, .34) 0%, rgba(255, 255, 255, .24) 15%, rgba(20, 14, 8, .13) 33%, rgba(255, 255, 255, .08) 55%, rgba(255, 255, 255, 0) 100%);
+  pointer-events: none;
+}
+/* แสงนุ่ม ๆ บนปก */
+.cj-book::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  background: linear-gradient(115deg, rgba(255, 255, 255, .13) 0%, rgba(255, 255, 255, 0) 36%, rgba(0, 0, 0, 0) 72%, rgba(0, 0, 0, .07) 100%);
+  pointer-events: none;
+}
+/* ขอบกระดาษด้านขวา (ซ้อนเป็นชั้นบาง ๆ) + เงา */
+.cj-book--lg {
+  box-shadow:
+    3px 0 0 -2px #FAF6EE,
+    4px 0 0 -2px #DCD2C0,
+    5px 0 0 -2px #F7F2E7,
+    6px 0 0 -2px #D5CAB5,
+    7px 0 0 -2px #F3EDE1,
+    8px 0 0 -2px #CDC1A9,
+    9px 0 0 -1px #8C7B63,
+    0 2px 3px rgba(43, 42, 38, .14),
+    12px 18px 30px -8px rgba(31, 41, 29, .34),
+    30px 40px 70px -26px rgba(21, 41, 29, .42);
+}
+.cj-book--sm {
+  box-shadow:
+    3px 0 0 -2px #FAF6EE,
+    4px 0 0 -2px #D9CFBC,
+    5px 0 0 -2px #F5EFE3,
+    6px 0 0 -2px #CDC1A9,
+    0 1px 2px rgba(43, 42, 38, .16),
+    6px 9px 16px -6px rgba(43, 42, 38, .36);
+}
+
+/* แผ่นไม้ (ชั้นวาง) */
+.cj-wood {
+  position: relative;
+  display: block;
+  background: linear-gradient(180deg, var(--cj-wood-hi) 0, var(--cj-wood-top) 28%, var(--cj-wood) 31%, var(--cj-wood-mid) 70%, var(--cj-wood-lo) 100%);
+  box-shadow: inset 0 -1px 0 rgba(70, 50, 28, .35);
+}
+.cj-wood::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; top: 100%;
+  height: 1.1rem;
+  background: linear-gradient(180deg, rgba(90, 64, 48, .24), rgba(90, 64, 48, 0));
+  pointer-events: none;
+}
+
+/* ---------- ส่วนหัวของหน้า + ฉบับล่าสุด ---------- */
+.cj-hero {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  padding-block: clamp(1.25rem, 4vw, 2.75rem) clamp(3rem, 7vw, 4.5rem);
+}
+.cj-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "intro" "media" "latest";
+  row-gap: clamp(1.85rem, 6vw, 3.25rem);
+}
+.cj-hero-intro { grid-area: intro; }
+.cj-hero .breadcrumb { margin-bottom: .85rem; }
+/* พื้นที่แตะของลิงก์ "หน้าแรก" สูงอย่างน้อย 44px โดยหน้าตาเหมือนเดิม */
+.cj-hero .breadcrumb a { position: relative; }
+.cj-hero .breadcrumb a::after { content: ""; position: absolute; inset: -.8rem -.4rem; }
+.cj-eyebrow {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: .6rem;
+  margin: 0 0 .5rem;
+  font-size: .95rem;
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--gold-700);
+}
+.cj-eyebrow::before { content: ""; width: 28px; height: 2px; border-radius: 2px; background: var(--gold-500); flex: none; }
+.cj-hero h1 {
+  font-size: clamp(1.45rem, .23rem + 7.1vw, 2.6rem);
+  line-height: 1.32;
+  margin: 0 0 .7rem;
+}
+.cj-h1-a, .cj-h1-b { display: block; }
+.cj-h1-b { color: var(--brown-700); }
+.cj-hero .cj-lead { max-width: 40rem; margin: 0; font-size: clamp(1.05rem, .95rem + .5vw, 1.2rem); line-height: 1.75; text-wrap: pretty; }
+/* จอแคบ: จัดกึ่งกลางทั้งหัวเรื่อง ให้เป็นหน้าเดียวกับเล่มวารสารที่ตั้งอยู่ตรงกลางด้านล่าง เหมือนหน้าปกในของหนังสือ */
+@media (max-width: 959px) {
+  .cj-hero-intro { text-align: center; }
+  .cj-eyebrow { margin-inline: auto; }
+  .cj-eyebrow::after { content: ""; width: 28px; height: 2px; border-radius: 2px; background: var(--gold-500); flex: none; }
+  .cj-hero .cj-lead { margin-inline: auto; max-width: 34rem; }
+}
+
+.cj-feature-media {
+  grid-area: media;
+  justify-self: center;
+  position: relative;
+  width: min(64vw, 17.5rem);
+}
+/* แสงอุ่นเหมือนโคมไฟอ่านหนังสือด้านหลังเล่ม */
+.cj-feature-media::before {
+  content: "";
+  position: absolute;
+  left: 50%; top: 46%;
+  width: 44rem; height: 44rem;
+  transform: translate(-50%, -50%);
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(238, 224, 188, .95), rgba(240, 228, 196, .5) 48%, rgba(240, 228, 196, 0));
+  pointer-events: none;
+}
+.cj-feature-book {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+  border-radius: 4px;
+  -webkit-tap-highlight-color: transparent;
+}
+/* กรอบโฟกัสของปกวาดทับแท่นวาง (แท่นวางอยู่ถัดไปและวาดทับปุ่มอยู่ ขอบล่างของกรอบจึงหายไป) */
+.cj-feature-book:focus-visible { position: relative; z-index: 1; }
+.cj-stand {
+  height: .9rem;
+  margin: 0 -1.75rem;
+  border-radius: 2px;
+}
+.cj-stand::before {
+  content: "";
+  position: absolute;
+  left: 1.5rem; right: 1.2rem; top: -4px;
+  height: 9px;
+  background: radial-gradient(closest-side, rgba(43, 30, 15, .45), rgba(43, 30, 15, 0));
+  pointer-events: none;
+}
+/* เงาใต้แท่นวาง: จางลงที่ปลายทั้งสองข้าง */
+.cj-stand::after {
+  left: -.75rem; right: -.75rem;
+  height: 1.5rem;
+  background: radial-gradient(closest-side at 50% 0, rgba(90, 64, 48, .28), rgba(90, 64, 48, 0));
+}
+
+.cj-latest { grid-area: latest; justify-self: center; width: min(100%, 34rem); text-align: center; }
+/* ที่ว่างที่ journals.html จองไว้ระหว่างรอสคริปต์ สูงพอ ๆ กับข้อมูลฉบับล่าสุดจริง (ราว 17.5–19rem ทุกขนาดตัวอักษร) */
+.cj-latest-wait { min-height: 18rem; }
+.cj-latest-badge {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: .45rem;
+  min-height: 2.1rem;
+  margin: 0 auto .85rem;
+  padding: .2rem 1rem .2rem .8rem;
+  border-radius: var(--radius-pill);
+  background: var(--green-800);
+  color: var(--gold-100);
+  font-size: .92rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.cj-latest-badge svg { width: 1.15em; height: 1.15em; color: var(--gold-300); }
+.cj-feature-title {
+  font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.2rem);
+  line-height: 1.3;
+  margin: 0 0 .25rem;
+}
+.cj-feature-months {
+  margin: 0 0 1.1rem;
+  font-family: var(--font-head);
+  font-size: clamp(1.15rem, 1.05rem + .45vw, 1.4rem);
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--brown-700);
+}
+/* คำบรรยายภาพปก แบบป้ายคำอธิบายในห้องสมุด */
+.cj-feature-scene {
+  max-width: 24rem;
+  margin: 0 auto 1.6rem;
+  color: var(--ink-2);
+  font-size: .98rem;
+  line-height: 1.75;
+  text-wrap: pretty;
+}
+.cj-scene-label {
+  display: block;
+  width: fit-content;
+  margin: 0 auto .3rem;
+  padding: 0 .6rem;
+  border-radius: 4px;
+  background: var(--gold-100);
+  color: var(--brown-800);
+  font-size: .85rem;
+  font-weight: 700;
+  line-height: 1.75;
+}
+.cj-feature-actions { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: center; }
+.cj-feature-actions .btn { flex: 1 1 12rem; max-width: 22rem; }
+
+@media (min-width: 960px) {
+  .cj-hero-grid {
+    /* คอลัมน์ปกกว้างไม่เกิน 40% ของส่วนนี้ เมื่อผู้อ่านเลือกตัวอักษรใหญ่ ปกจึงไม่บีบคอลัมน์ข้อความจนหัวเรื่องแตกกลางชื่อ */
+    grid-template-columns: minmax(0, 1fr) minmax(0, min(24.25rem, 40%));
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "intro media" "latest media";
+    column-gap: clamp(3rem, 6vw, 6.5rem);
+    row-gap: 0;
+  }
+  /* คอลัมน์ข้อความแคบลงเมื่อจอกว้าง 960–1300 px: ย่อหัวเรื่องตาม ให้ "วารสารชมรมญาติธรรม" อยู่บรรทัดเดียว */
+  .cj-hero h1 { font-size: clamp(2.1rem, 1rem + 2.2vw, 2.6rem); }
+  /* ปกชิดขวาของคอลัมน์โดยเว้นขอบขวา 1.25rem แท่นวางที่ยื่นเลยปกข้างละ 1.75rem จึงจบก่อนขอบจอเสมอ
+     (จอกว้าง 960–1180 px คอลัมน์ชิดขอบจอพอดี) จอกว้างกว่านั้นปกกว้าง 23rem */
+  .cj-feature-media { justify-self: end; width: min(100% - 1.25rem, 23rem); margin-right: 1.25rem; align-self: center; margin-top: 1.5rem; }
+  .cj-latest {
+    justify-self: stretch;
+    width: auto;
+    max-width: 40rem;
+    margin-top: 1.75rem;
+    padding-top: 1.7rem;
+    border-top: 1px solid var(--line-2);
+    text-align: left;
+  }
+  .cj-latest-badge { margin-left: 0; }
+  .cj-feature-scene { max-width: none; margin: 0 0 1.6rem; }
+  .cj-scene-label { display: inline-block; margin: 0 .2rem 0 0; vertical-align: .08em; }
+  .cj-feature-actions { justify-content: flex-start; }
+  .cj-feature-actions .btn { flex: none; }
+}
+/* จอกว้าง: หนังสือหันเข้าหาข้อความเล็กน้อยแบบสามมิติ */
+@media (min-width: 1024px) {
+  .cj-feature-book .cj-book { transform: perspective(1500px) rotateY(-13deg); }
+  .cj-feature-book:hover .cj-book,
+  .cj-feature-book:focus-visible .cj-book { transform: perspective(1500px) rotateY(-4deg); }
+}
+
+/* ---------- วารสารทุกฉบับ (ชั้นหนังสือ) ---------- */
+.cj-archive {
+  background: linear-gradient(180deg, var(--ivory) 0%, #F1EADB 100%);
+}
+.cj-section-head { max-width: 44rem; margin: 0 auto clamp(2.25rem, 5vw, 3.5rem); text-align: center; }
+.cj-section-head .ornament { margin: 0 0 .9rem; }
+.cj-section-head h2 { margin: 0 0 .55rem; }
+.cj-section-head p { margin: 0; color: var(--ink-2); font-size: 1.05rem; line-height: 1.75; text-wrap: balance; }
+
+.cj-case {
+  container-type: inline-size;
+  --g: 1.1rem;
+  --G: 2rem;
+  --cw: calc((100cqi - var(--g)) / 2 - 1px);
+}
+.cj-years {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 3.5rem var(--G);
+}
+@container (min-width: 600px) {
+  .cj-years { --g: 1.5rem; --cw: calc((100cqi - 3 * var(--g)) / 4 - 1px); }
+}
+@container (min-width: 960px) {
+  .cj-years { --g: 1.75rem; --G: 4.25rem; --cw: calc((100cqi - 3 * var(--g) - var(--G)) / 5 - 1px); }
+}
+.cj-year {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+/* ป้ายชื่อชั้น (หัวข้อปี) แบบป้ายทองเหลืองในห้องสมุด */
+.cj-plaque {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 8.75rem;
+  margin: 0 0 1.6rem;
+  padding: .45rem 1.5rem .5rem;
+  font-size: 1rem;
+  line-height: 1.35;
+  text-align: center;
+  background: linear-gradient(180deg, #FCF8EC 0%, #F0E3C3 100%);
+  border: 1px solid var(--gold-300);
+  border-radius: 4px;
+  box-shadow:
+    inset 0 0 0 3px rgba(255, 253, 248, .8),
+    inset 0 0 0 4px rgba(184, 151, 90, .38),
+    0 2px 5px -1px rgba(90, 64, 48, .22);
+}
+.cj-plaque::before, .cj-plaque::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 6px; height: 6px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #F6E7BE, #A2803F);
+  box-shadow: 0 0 0 1px rgba(122, 94, 52, .3);
+}
+.cj-plaque::before { left: .55rem; }
+.cj-plaque::after { right: .55rem; }
+.cj-plaque-vol { font-family: var(--font-head); font-size: 1.25rem; font-weight: 700; color: var(--green-900); }
+.cj-plaque-be { font-family: var(--font-body); font-size: .9rem; font-weight: 600; color: var(--brown-700); }
+
+.cj-shelf {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2.5rem var(--g);
+}
+.cj-shelf-item { flex: 0 0 var(--cw); width: var(--cw); min-width: 0; }
+.cj-shelf-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: center;
+  cursor: pointer;
+  border-radius: 6px;
+  -webkit-tap-highlight-color: transparent;
+}
+/* กรอบโฟกัสวาดทับชั้นไม้ (ไม่ขาดตรงแผ่นไม้) */
+.cj-shelf-btn:focus-visible { z-index: 2; outline: 0; }
+.cj-shelf-btn:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: calc(-.5rem - 7px) -7px -7px;   /* เผื่อเล่มที่ยกขึ้น .5rem ตอนโฟกัส */
+  z-index: 3;
+  border: 3px solid var(--gold-700);
+  border-radius: 10px;
+  pointer-events: none;
+}
+/* บนพื้นสีงาช้าง ใช้ทองเข้มขึ้นสำหรับกรอบโฟกัส ให้เห็นชัดเมื่อใช้คีย์บอร์ด */
+.cj-hero :focus-visible,
+.cj-archive :focus-visible,
+.cj-academic :focus-visible { outline-color: var(--gold-700); }
+.cj-shelf-btn .cj-book { width: 100%; }
+@media (hover: hover) {
+  .cj-shelf-btn:hover .cj-book { transform: translateY(-.5rem); }
+  .cj-shelf-btn:hover .cj-shelf-no { color: var(--green-600); }
+}
+.cj-shelf-btn:focus-visible .cj-book { transform: translateY(-.5rem); }
+/* แต่ละเล่มวาดชั้นไม้ของตัวเอง ยื่นออกไปครึ่งช่องไฟทั้งสองข้าง เล่มที่อยู่แถวเดียวกันจึงต่อเป็นชั้นเดียว
+   --ext-l / --ext-r: ต่อชั้นให้ยาวเท่าแถวเต็ม เมื่อแถวนั้นมีเล่มไม่ครบ (เล่มจัดกึ่งกลาง) */
+.cj-ledge {
+  height: .8rem;
+  margin: 0 calc(var(--g) / -2 - var(--ext-r, 0px)) 0 calc(var(--g) / -2 - var(--ext-l, 0px));
+  pointer-events: none;
+}
+.cj-ledge::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: calc(var(--g) / 2 + var(--ext-l, 0px) - 3px);
+  right: calc(var(--g) / 2 + var(--ext-r, 0px) - 9px);
+  height: 7px;
+  background: radial-gradient(closest-side, rgba(43, 30, 15, .42), rgba(43, 30, 15, 0));
+  pointer-events: none;
+}
+@container (max-width: 599px) {
+  .cj-shelf-item:last-child:nth-child(odd) { --ext-l: calc((var(--cw) + var(--g)) / 2); --ext-r: calc((var(--cw) + var(--g)) / 2); }
+}
+@container (min-width: 600px) and (max-width: 959px) {
+  .cj-shelf-item:only-child { --ext-l: calc(1.5 * (var(--cw) + var(--g))); --ext-r: calc(1.5 * (var(--cw) + var(--g))); }
+  .cj-shelf-item:first-child:nth-last-child(2) { --ext-l: calc(var(--cw) + var(--g)); }
+  .cj-shelf-item:last-child:nth-child(2) { --ext-r: calc(var(--cw) + var(--g)); }
+  .cj-shelf-item:first-child:nth-last-child(3) { --ext-l: calc((var(--cw) + var(--g)) / 2); }
+  .cj-shelf-item:last-child:nth-child(3) { --ext-r: calc((var(--cw) + var(--g)) / 2); }
+}
+.cj-shelf-label {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 1.2rem .25rem 0;
+  line-height: 1.5;
+}
+/* ช่องแคบเกินกว่าช่วงเดือนที่ยาวที่สุด ("กรกฎาคม–กันยายน" ราว 7.6em): ขึ้นบรรทัดใหม่หลังขีดทุกเล่ม ให้ป้ายในแถวเดียวกันเหมือนกัน */
+@container (max-width: 7.75em) {
+  .cj-shelf-months .cj-nw { display: block; }
+  /* <wbr> ที่คั่นระหว่างสองบรรทัดจะกลายเป็นบรรทัดว่างเมื่อทั้งสองข้างเป็น block จึงซ่อนไว้ */
+  .cj-shelf-months wbr { display: none; }
+}
+.cj-shelf-no { font-family: var(--font-head); font-size: 1.1rem; font-weight: 600; color: var(--green-900); transition: color var(--dur) var(--ease); }
+.cj-shelf-months { font-size: .95rem; color: var(--ink-2); }
+.cj-shelf-new {
+  display: inline-flex;
+  align-items: center;
+  margin-top: .4rem;
+  padding: .1rem .7rem;
+  border-radius: var(--radius-pill);
+  background: var(--green-800);
+  color: var(--gold-100);
+  font-size: .8rem;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* ---------- วารสารวิชาการ ---------- */
+.cj-academic .cj-section-head { margin-bottom: clamp(1.75rem, 4vw, 2.5rem); }
+.cj-academic .cj-section-head h2 { font-size: clamp(1.45rem, 1.2rem + 1vw, 1.95rem); }
+.cj-acad-grid { display: grid; gap: 1.25rem; max-width: 62rem; margin-inline: auto; }
+@media (min-width: 760px) { .cj-acad-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; } }
+.cj-acad-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: .55rem;
+  padding: 1.4rem 1.35rem 1.35rem;
+  background: var(--ivory);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.cj-acad-card::before {
+  content: "";
+  position: absolute;
+  top: 0; left: 1.35rem; right: 1.35rem;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: linear-gradient(90deg, var(--gold-500), rgba(184, 151, 90, 0));
+}
+.cj-acad-name { margin: 0; font-size: 1.2rem; line-height: 1.5; }
+.cj-acad-en { margin: -.3rem 0 0; color: var(--muted); font-size: .92rem; line-height: 1.6; }
+.cj-acad-meta { display: flex; flex-wrap: wrap; gap: .2rem 1.25rem; margin: 0; color: var(--ink-2); font-size: .95rem; line-height: 1.65; }
+.cj-acad-fact { display: inline-flex; align-items: flex-start; gap: .4rem; min-width: 0; }
+.cj-acad-fact svg { width: 1.05em; height: 1.05em; flex: none; margin-top: .3em; color: var(--gold-700); }
+.cj-acad-related {
+  margin: .2rem 0 .35rem;
+  padding: .7rem .9rem .75rem;
+  background: var(--ivory-2);
+  border-left: 3px solid var(--gold-500);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.cj-acad-label { margin: 0 0 .15rem; font-size: .88rem; font-weight: 700; color: var(--gold-700); line-height: 1.6; }
+/* กล่องแคบกว่าชื่อ "ชมรมพุทธธรรมกรรมฐาน" (จอ 320–360 px กับตัวอักษรใหญ่): ให้ป้ายไหลต่อกันเป็น
+   "บทความเกี่ยวกับชมรม / พุทธธรรมกรรมฐาน / ในวารสารนี้" แทนที่จะเหลือคำว่า "ชมรม" อยู่บรรทัดเดียว */
+.cj-acad-related { container-type: inline-size; }
+@container (max-width: 9.4em) { .cj-acad-label .cj-kw { display: inline; } }
+.cj-acad-related ul { margin: 0; padding: 0; list-style: none; display: grid; gap: .45rem; }
+.cj-acad-related li { font-size: .95rem; line-height: 1.65; }
+.cj-acad-related a { color: var(--green-800); text-decoration-color: var(--gold-500); }
+.cj-acad-related a .cj-kw { text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: var(--gold-500); text-underline-offset: .2em; }
+.cj-acad-related a:hover, .cj-acad-related a:hover .cj-kw { text-decoration-color: currentColor; }
+.cj-acad-related a svg { display: inline-block; width: .95em; height: .95em; margin-left: .3em; vertical-align: -.1em; color: var(--gold-700); }
+.cj-acad-link { align-self: flex-start; }
+/* ปุ่มเว็บไซต์วารสารและรายละเอียดวารสารอยู่ล่างสุดของการ์ด การ์ดสองใบในแถวเดียวกันจึงตรงกัน */
+.cj-acad-foot { display: flex; flex-direction: column; gap: .55rem; margin-top: auto; }
+/* เมื่อเปิดรายละเอียดของวารสารใบหนึ่ง การ์ดข้างกันไม่ยืดสูงตาม ปุ่มของการ์ดนั้นจึงอยู่ใต้เนื้อหาของตัวเองเหมือนเดิม */
+.cj-acad-grid:has(.cj-acad-more[open]) { align-items: start; }
+/* ป้าย "ตัวอย่าง" (เมื่อรายการเป็นเนื้อหาตัวอย่าง) */
+.cj-acad-top { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: -.1rem; }
+
+/* รายละเอียดวารสาร: ปิดไว้ก่อน การ์ดจึงสั้นกระชับ กดแถวนี้เพื่อเปิดดูข้อมูลทั้งหมด */
+.cj-acad-more { margin-top: .35rem; border-top: 1px solid var(--line); }
+.cj-acad-more > summary {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 48px;
+  padding: .4rem 0 0;
+  list-style: none;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--green-800);
+  cursor: pointer;
+  border-radius: 4px;
+}
+.cj-acad-more > summary::-webkit-details-marker { display: none; }
+/* ลูกศรชี้ลง (เปิดแล้วชี้ขึ้น) ชิดขวาสุดของแถว */
+.cj-acad-more > summary::after {
+  content: "";
+  flex: none;
+  width: .55em;
+  height: .55em;
+  margin: -.25em .35rem 0 auto;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform var(--dur) var(--ease);
+}
+.cj-acad-more[open] > summary::after { margin-top: .3em; transform: rotate(-135deg); }
+.cj-acad-more > summary:hover { color: var(--green-600); }
+.cj-acad-body { container-type: inline-size; display: grid; gap: 1.1rem; padding: .7rem 0 .2rem; }
+.cj-acad-facts { display: grid; gap: .55rem; margin: 0; }
+.cj-acad-facts > div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: .75rem; }
+.cj-acad-facts dt { padding-top: .1rem; color: var(--muted); font-size: .9rem; line-height: 1.6; }
+.cj-acad-facts dd { margin: 0; color: var(--ink); font-size: .95rem; line-height: 1.65; text-wrap: pretty; }
+.cj-acad-sub { margin: 0 0 .3rem; font-size: 1rem; line-height: 1.5; }
+.cj-acad-scope p { margin: 0; color: var(--ink-2); font-size: .95rem; line-height: 1.75; text-wrap: pretty; }
+.cj-acad-scope .cj-acad-note { margin-top: .45rem; color: var(--muted); font-size: .88rem; line-height: 1.6; }
+.cj-acad-links ul { display: grid; margin: 0; padding-left: 1.3rem; font-size: .95rem; line-height: 1.65; }
+/* แต่ละลิงก์สูงอย่างน้อย 44 px กดง่ายบนมือถือ (ช่องว่างระหว่างรายการมาจากความสูงนี้)
+   เป็นกล่องกว้างเท่าข้อความ (display: block + fit-content) จุดหน้ารายการจึงตรงกับบรรทัดแรกของลิงก์เสมอ แม้ชื่อลิงก์ยาวสองบรรทัด */
+.cj-acad-links a { display: block; width: fit-content; min-height: 2.75rem; padding-block: .4rem; color: var(--green-800); text-decoration-color: var(--gold-500); }
+.cj-acad-links a:hover { text-decoration-color: currentColor; }
+.cj-acad-links a svg { display: inline-block; width: .95em; height: .95em; margin-left: .3em; vertical-align: -.1em; color: var(--gold-700); }
+.cj-acad-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.cj-acad-checked { margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.6; }
+/* การ์ดแคบ (มือถือ การ์ดสองใบเคียงกันบนแท็บเล็ต หรือขนาดตัวอักษรใหญ่): หัวข้ออยู่บนบรรทัดของตัวเอง ข้อมูลไม่ถูกบีบ
+   วัดจากความกว้างของการ์ด ไม่ใช่ความกว้างของจอ */
+@container (max-width: 20em) {
+  .cj-acad-facts > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+/* ปุ่ม Facebook ในข้อความ "ยังไม่มีรายชื่อวารสาร": ไอคอนขนาดปกติของปุ่ม
+   (กฎ .empty svg ใน css/style.css ทำให้ไอคอนในปุ่มใหญ่ 64px ไปด้วย) */
+.cj-academic .empty .btn svg { width: 1.2em; height: 1.2em; margin: 0; color: inherit; }
+
+/* ---------- ชวนติดตาม ---------- */
+.cj-cta .btn svg { width: 1.2em; height: 1.2em; }
+
+/* ---------- ดูปกขนาดใหญ่ (dialog) ---------- */
+.cj-lb {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  /* ห้องอ่านหนังสือยามค่ำ: แสงโคมสีทองนวลอยู่หลังปก */
+  background:
+    radial-gradient(closest-side at 50% 50%, rgba(217, 194, 143, .26), rgba(217, 194, 143, .09) 55%, rgba(217, 194, 143, 0)) 50% 50% / min(120vw, 70rem) min(100vh, 60rem) no-repeat,
+    var(--green-950);
+  color: var(--ivory);
+}
+/* เบราว์เซอร์รุ่นเก่าที่ไม่รู้จัก <dialog>: ซ่อนกรอบเมื่อปิด และให้กรอบที่เปิดอยู่เต็มจอเหนือเนื้อหา */
+.cj-lb:not([open]) { display: none; }
+.cj-lb[open] { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 200; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.cj-lb::backdrop { background: rgba(13, 25, 18, .75); }
+html.cj-lb-open, html.cj-lb-open body { overflow: hidden; }
+/* หัวและท้ายกรอบกว้างเท่ากัน จัดเป็นคอลัมน์เดียวกับภาพปกตรงกลาง */
+.cj-lb-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  width: min(100% - 2rem, 40rem);
+  margin: 0 auto;
+  padding: max(.9rem, env(safe-area-inset-top)) 0 .8rem;
+}
+.cj-lb-kicker { margin: 0; color: var(--gold-300); font-size: .88rem; line-height: 1.5; }
+/* ป้าย "ฉบับล่าสุด" ต่อท้ายชื่อฉบับ ถ้าบรรทัดไม่พอจะขึ้นบรรทัดใหม่ชิดซ้ายตรงกับชื่อ (ไม่เยื้อง) */
+.cj-lb-title { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; margin: .1rem 0 0; color: var(--ivory-2); font-size: clamp(1.35rem, 1.15rem + 1vw, 1.85rem); line-height: 1.3; }
+.cj-lb-months { margin: .1rem 0 0; color: rgba(247, 243, 234, .88); font-size: 1rem; line-height: 1.6; }
+.cj-lb-latest {
+  display: inline-flex;
+  align-items: center;
+  padding: .05rem .65rem;
+  border-radius: var(--radius-pill);
+  background: var(--gold-300);
+  color: var(--green-950);
+  font-family: var(--font-body);
+  font-size: .78rem;
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.cj-lb-latest[hidden] { display: none; }
+.cj-lb-figure {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  margin: 0 1rem;
+}
+.cj-lb-img {
+  /* เบราว์เซอร์ที่ไม่รองรับหน่วย cq (Safari 15 ลงไป) ใช้สองบรรทัดแรก: ประมาณจากขนาดจอ หักความสูงของหัวและปุ่มราว 13rem */
+  width: min(calc(100vw - 2rem), calc((100vh - 13rem) * 906 / 1280));
+  width: min(calc(100vw - 2rem), calc((100dvh - 13rem) * 906 / 1280));
+  width: min(100cqw, calc(100cqh * 906 / 1280));
+  height: auto;
+  aspect-ratio: 906 / 1280;
+  border-radius: 3px;
+  background: rgba(247, 243, 234, .06);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .35), 0 30px 70px -12px rgba(0, 0, 0, .65);
+}
+/* สามช่องเท่ากันซ้าย-ขวา ปุ่ม "อ่านฉบับนี้" จึงอยู่กึ่งกลางใต้ภาพปกพอดี แม้ปุ่มก่อนหน้า/ถัดไปยาวไม่เท่ากัน */
+.cj-lb-foot {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: .75rem;
+  width: min(100% - 2rem, 40rem);
+  margin: 0 auto;
+  padding: .9rem 0 max(1rem, env(safe-area-inset-bottom));
+}
+.cj-lb-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 1rem;
+  border: 1px solid rgba(247, 243, 234, .45);
+  border-radius: var(--radius-pill);
+  background: rgba(247, 243, 234, .06);
+  color: var(--ivory);
+  font: inherit;
+  font-size: .95rem;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+}
+.cj-lb-step:hover:not([aria-disabled="true"]) { background: rgba(247, 243, 234, .16); border-color: var(--gold-300); }
+.cj-lb-step[aria-disabled="true"] { opacity: .35; cursor: default; }
+.cj-lb-step svg { width: 1.25em; height: 1.25em; }
+/* ตำแหน่งคงที่: ฉบับที่ไม่มีลิงก์อ่านฉบับเต็มจะซ่อนปุ่ม "อ่านฉบับนี้" แต่ปุ่มถัดไปยังอยู่ชิดขวา */
+.cj-lb-prev { grid-column: 1; justify-self: start; }
+.cj-lb-read { grid-column: 2; }
+.cj-lb-next { grid-column: 3; justify-self: end; }
+.cj-lb-prev svg { transform: scaleX(-1); }
+.cj-lb-read { background: var(--gold-300); color: var(--green-950); }
+.cj-lb-read:hover { background: var(--gold-100); color: var(--green-950); }
+.cj-lb-read[hidden] { display: none; }
+@media (max-width: 599px) {
+  .cj-lb-foot { column-gap: .5rem; }
+  .cj-lb-step { width: 48px; height: 48px; padding: 0; }
+  .cj-lb-step-text {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  .cj-lb-read { gap: .45rem; padding-inline: .85rem; }
+}
+/* จอแคบมากกับตัวอักษรขนาดใหญ่มาก: ละไอคอนหนังสือ ให้คำว่า "อ่านฉบับนี้" อยู่บรรทัดเดียว */
+@media (max-width: 359px) {
+  html[data-text-size="xl"] .cj-lb-read svg { display: none; }
+}
+/* จอเตี้ยแนวนอน (มือถือแนวนอน หน้าต่างเตี้ย หรือซูมหน้าจอมาก): ถ้าชื่อฉบับและปุ่มสูงเกินจอ เลื่อนดูในกรอบได้ ไม่ถูกตัด
+   และภาพปกสูงอย่างน้อยราว 70% ของจอ */
+@media (orientation: landscape) and (max-height: 600px) {
+  .cj-lb { overflow-y: auto; }
+  .cj-lb[open] { grid-template-rows: auto minmax(70vh, 1fr) auto; }
+}
+/* จอเตี้ยแนวนอนที่กว้างพอ: ภาพปกอยู่ซ้ายเต็มความสูงของจอ ชื่อฉบับอยู่บนขวา ปุ่มอยู่ล่างขวา
+   (ปุ่มฉบับก่อนหน้า/ถัดไปเหลือแต่ลูกศร ชื่อปุ่มยังอยู่ใน aria-label) */
+@media (orientation: landscape) and (max-height: 600px) and (min-width: 540px) {
+  .cj-lb { background-position: 29% 50%; }
+  .cj-lb[open] { grid-template-columns: minmax(0, 1fr) min(20rem, 42vw); grid-template-rows: auto minmax(0, 1fr) auto; }
+  .cj-lb-figure { grid-column: 1; grid-row: 1 / -1; margin: .75rem 0 .75rem 1rem; }
+  .cj-lb-img {
+    width: min(calc(58vw - 1rem), calc((100vh - 1.5rem) * 906 / 1280));
+    width: min(calc(58vw - 1rem), calc((100dvh - 1.5rem) * 906 / 1280));
+    /* ภาพปกไม่สูงเกินจอ แม้ชื่อฉบับกับปุ่มด้านขวาสูงกว่าจอจนต้องเลื่อนดูในกรอบ (ตัวอักษรใหญ่มากบนจอเตี้ย) */
+    width: min(100cqw, calc(100cqh * 906 / 1280), calc((100vh - 1.5rem) * 906 / 1280));
+    width: min(100cqw, calc(100cqh * 906 / 1280), calc((100dvh - 1.5rem) * 906 / 1280));
+  }
+  .cj-lb-head, .cj-lb-foot { grid-column: 2; width: auto; margin: 0 1rem; }
+  .cj-lb-head { grid-row: 1; }
+  .cj-lb-foot { grid-row: 3; column-gap: .5rem; }
+  .cj-lb-step { width: 48px; height: 48px; padding: 0; }
+  .cj-lb-step-text {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  .cj-lb-read { gap: .45rem; padding-inline: .85rem; }
+}

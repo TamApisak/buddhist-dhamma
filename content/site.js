@@ -32,7 +32,7 @@ window.SITE = {
     { href: "kammathan.html",  label: "ชมรมพุทธธรรมกรรมฐาน",   page: "kammathan" },
     { href: "teachers.html",   label: "ครูบาอาจารย์",          page: "teachers" },
     { href: "academic.html",   label: "บทความวิชาการ",         page: "academic" },
-    { href: "journals.html",   label: "วารสารวิชาการ",         page: "journals" },
+    { href: "journals.html",   label: "วารสาร",              page: "journals" },
     { href: "media.html",      label: "สื่อธรรมะ",             page: "media" },
     { href: "activities.html", label: "กิจกรรมและจิตอาสา",     page: "activities" },
     { href: "contact.html",    label: "ติดต่อเรา",             page: "contact" }
