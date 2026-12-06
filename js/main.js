@@ -177,11 +177,18 @@
     return '<div class="date-badge" aria-hidden="true"><span class="d">' + d.getDate() + '</span><span class="m">' + esc(mon) + '</span><span class="y">' + (d.getFullYear() + 543) + '</span></div>';
   }
 
+  // ลิงก์ของกิจกรรมเป็นลิงก์ใดก็ได้ (ระบบผู้ดูแลเนื้อหารับทุกลิงก์ https) ปุ่มจึงบอกว่า Facebook เฉพาะลิงก์ของ Facebook
+  function isFacebookLink(url) {
+    var m = /^https:\/\/([^\/?#:]+)/i.exec(url || '');
+    var host = m ? m[1].toLowerCase() : '';
+    return host === 'facebook.com' || host === 'fb.me' || host === 'fb.watch' || /\.facebook\.com$/.test(host);
+  }
+
   function activityCard(a, opts) {
     opts = opts || {};
     var st = activityStatus(a);
     var upcoming = st === 'upcoming';
-    var range = a.endDate ? thaiDate(a.date) + ' – ' + thaiDate(a.endDate) : thaiDate(a.date);
+    var range = a.endDate && a.endDate !== a.date ? thaiDate(a.date) + ' – ' + thaiDate(a.endDate) : thaiDate(a.date);
     var title = a.link
       ? '<a href="' + esc(a.link) + '" target="_blank" rel="noopener noreferrer">' + esc(a.title) + '</a>'
       : esc(a.title);
@@ -190,13 +197,13 @@
       '<div class="card-body">' +
       '<div class="card-top"><span class="badge ' + (upcoming ? 'badge-upcoming' : 'badge-past') + '">' + (upcoming ? 'กำลังจะมาถึง' : 'ผ่านไปแล้ว') + '</span>' + sampleBadge(a) + '</div>' +
       '<h3 class="card-title">' + title + '</h3>' +
-      '<p class="' + (opts.full ? 'card-text' : 'card-excerpt') + '">' + esc(a.description) + '</p>' +
+      (a.description ? '<p class="' + (opts.full ? 'card-text' : 'card-excerpt') + '">' + esc(a.description) + '</p>' : '') +
       '<div class="card-meta">' +
       '<span>' + ICONS.calendar + esc(range) + '</span>' +
       (a.time ? '<span>' + ICONS.clock + esc(a.time) + '</span>' : '') +
       (a.location ? '<span>' + ICONS.pin + esc(a.location) + '</span>' : '') +
       '</div>' +
-      (a.link ? '<div class="mt-1"><a class="btn btn-ghost btn-sm" href="' + esc(a.link) + '" target="_blank" rel="noopener noreferrer">ดูรายละเอียดบน Facebook ' + ICONS.external + '</a></div>' : '') +
+      (a.link ? '<div class="mt-1"><a class="btn btn-ghost btn-sm" href="' + esc(a.link) + '" target="_blank" rel="noopener noreferrer">' + (isFacebookLink(a.link) ? 'ดูรายละเอียดบน Facebook ' : 'ดูรายละเอียด ') + ICONS.external + '</a></div>' : '') +
       '</div></article>';
   }
 
@@ -215,7 +222,7 @@
       '<div class="card-body">' +
       (m.sample ? '<div class="card-top">' + sampleBadge(m) + '</div>' : '') +
       '<h3 class="card-title"><button type="button" data-play="' + esc(m.id) + '" aria-haspopup="dialog">' + esc(m.title) + '</button></h3>' +
-      '<p class="card-excerpt">' + esc(m.description) + '</p>' +
+      (m.description ? '<p class="card-excerpt">' + esc(m.description) + '</p>' : '') +
       '<div class="card-meta">' +
       '<span>' + ICONS.user + esc(m.speaker || 'ไม่ระบุผู้แสดงธรรม') + '</span>' +
       (m.recorded ? '<span>' + ICONS.calendar + esc(m.recorded) + '</span>' : '') +

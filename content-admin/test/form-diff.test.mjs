@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { displayText, editorChanges, mergeTyped, previousRows, sameParagraphs } from '../public/form-diff.js';
+import { displayText, editorChanges, mergeTyped, previousRows, sameArticleBody, sameParagraphs } from '../public/form-diff.js';
 import { cleanLine, cleanText, paragraphsSecretProblem } from '../public/rules.js';
 import { paragraphsToText } from '../src/text.js';
 import { validateTeacher } from '../src/validate.js';
@@ -80,7 +80,9 @@ test('a second "load latest" keeps the waiting fields unless they were edited ag
 
 test('displayText reads every field type', () => {
   assert.equal(displayText(FIELDS.status, 'pending'), 'รอประวัติ: แสดงเฉพาะชื่อและวัด');
-  assert.equal(displayText(FIELDS.status, 'other'), '');
+  // A value that is no option shows as it is (a choice field the server keeps when unchanged, such
+  // as an article topic added by hand; a teacher's status the server refuses).
+  assert.equal(displayText(FIELDS.status, 'other'), 'other');
   assert.equal(displayText(FIELDS.sources, [{ title: ' ก ', url: 'https://x' }, {}, null]), 'ก — https://x');
   assert.equal(displayText(FIELDS.bioText, 'a\nb\n\n\nc'), 'a b\n\nc');
   assert.equal(displayText(FIELDS.works, ['', ' x  y ']), 'x y');
@@ -232,4 +234,16 @@ test('the note on a bio or teaching with formatting names italics and links, whi
   assert.ok(ui.includes(`const MARKUP_NOTE = '${note}';`), 'the editor UI shows this note');
   const design = readFileSync(new URL('../docs/DESIGN.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
   assert.ok(design.includes(`a note says: "${note}"`), 'DESIGN.md §13 quotes it');
+});
+
+test('an article body: a line break that makes a list or a quote is a change, spacing is not', () => {
+  const fields = { bodyText: { type: 'article' } };
+  const start = { bodyText: 'ย่อหน้า\n- ก\n- ข' };
+  assert.equal(editorChanges(fields, ['bodyText'], start, { bodyText: 'ย่อหน้า  \n-  ก\n- ข ' }), null);
+  assert.deepEqual(editorChanges(fields, ['bodyText'], start, { bodyText: 'ย่อหน้า - ก - ข' }), { bodyText: 'ย่อหน้า - ก - ข' });
+  // The box shows the text with its lines, as the editor typed it.
+  assert.equal(displayText(fields.bodyText, 'ย่อหน้า\n- ก\n- ข'), 'ย่อหน้า\n- ก\n- ข');
+  assert.equal(sameArticleBody('ก\nข', 'ก ข'), true, 'the lines of one paragraph are joined');
+  assert.equal(sameArticleBody('ก\n\nข', 'ก ข'), false);
+  assert.equal(sameArticleBody('3. ก', '1. ก'), false, 'the first number of a list counts');
 });

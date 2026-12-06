@@ -15,8 +15,14 @@
  *                                  the HTML the Worker stores for a bio or teaching (src/text.js
  *                                  re-exports it), and the secret check of a changed bio or
  *                                  teaching, as typed and as that HTML;
+ *   - articleTextToHtml(text), articleSecretProblem(text), articleBodyKey(text),
+ *     articleLongestPart(text)     the HTML the Worker stores for an article body (src/text.js
+ *                                  re-exports it), its secret check, the form two bodies are
+ *                                  compared in, and the length of its longest part;
  *   - reservedIdProblem(id, kind)  an entry id that academic.html or journals.html already uses
  *                                  for an element;
+ *   - linkedFrom(kind, id)         where a fixed page of the site links to an entry, which
+ *                                  therefore cannot be deleted from the admin (LINKED_ENTRIES);
  *   - sitePathProblem(text)        a link to a page of this site ("academic.html#jmcr-9-3-836");
  *   - youtubeIdOf(text)            the video id in a YouTube link (or a bare id);
  *   - ARTICLE_TOPICS               the topics of content/articles.js (content/site.js `topics`).
@@ -37,6 +43,7 @@ export const RULE_MESSAGES = Object.freeze({
   urlTooLong: 'ลิงก์ยาวเกิน 2,000 ตัวอักษร',
   idReserved: 'รหัสนี้ตรงกับชื่อที่หน้าเว็บใช้อยู่แล้ว กรุณาตั้งรหัสอื่น',
   sitePath: 'ใส่ลิงก์เต็มที่ขึ้นต้นด้วย https:// หรือชื่อหน้าในเว็บไซต์ชมรม เช่น academic.html#jmcr-9-3-836',
+  sitePage: 'ไม่พบหน้านี้ในเว็บไซต์ชมรม กรุณาตรวจชื่อหน้า เช่น academic.html#jmcr-9-3-836',
 });
 
 /**
@@ -45,14 +52,40 @@ export const RULE_MESSAGES = Object.freeze({
  */
 export const ARTICLE_TOPICS = Object.freeze(['ศีล', 'สมาธิ', 'ปัญญา', 'การเจริญสติ', 'ธรรมะในชีวิตประจำวัน']);
 
+/** The pages of the public site (files in the repository root) that a site link may name. */
+export const SITE_PAGES = Object.freeze([
+  'index.html', 'about.html', 'kammathan.html', 'teachers.html', 'teacher.html', 'dhamma.html', 'article.html',
+  'academic.html', 'journals.html', 'media.html', 'activities.html', 'contact.html',
+]);
+
+const SITE_PATH = /^([a-z0-9][a-z0-9-]{0,60}\.html)(?:[?#][A-Za-z0-9._~=&%-]{1,200})?$/;
+
 /**
- * A link to a page of this site, written as the site writes them: a page file name, then
+ * A link to a page of this site, written as the site writes them: a page of SITE_PAGES, then
  * optionally "#anchor" or "?query" (journals' related articles, { title, href }). Null when it is
- * one, else the Thai message.
+ * one, else the Thai message. `anyPage` accepts any page name (a link kept as it is stored: it
+ * is already published, and an entry must stay saveable).
  */
-export function sitePathProblem(text) {
-  const s = String(text ?? '');
-  return /^[a-z0-9][a-z0-9-]{0,60}\.html(?:[?#][A-Za-z0-9._~=&%-]{1,200})?$/.test(s) ? null : RULE_MESSAGES.sitePath;
+export function sitePathProblem(text, { anyPage = false } = {}) {
+  const m = SITE_PATH.exec(String(text ?? ''));
+  if (!m) return RULE_MESSAGES.sitePath;
+  return anyPage || SITE_PAGES.includes(m[1]) ? null : RULE_MESSAGES.sitePage;
+}
+
+/**
+ * Entries that a fixed page of the site links to by id, with where that link is (Thai): deleting
+ * one would break the link, so the admin refuses (409 `linked`). test/kinds.test.mjs checks this
+ * list against the links in the site's pages.
+ */
+export const LINKED_ENTRIES = Object.freeze({
+  articles: Object.freeze({ 'buddho-meditation': 'ปุ่ม “อ่านคำแนะนำฉบับเต็ม” ในหน้าแรก' }),
+  academic: Object.freeze({ 'jmcr-9-3-836': 'หน้าชมรมพุทธธรรมกรรมฐาน' }),
+});
+
+/** Where a fixed page of the site links to this entry (Thai), or null. */
+export function linkedFrom(kind, id) {
+  const links = Object.hasOwn(LINKED_ENTRIES, kind) ? LINKED_ENTRIES[kind] : null;
+  return links && typeof id === 'string' && Object.hasOwn(links, id) ? links[id] : null;
 }
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
@@ -166,8 +199,32 @@ export function urlProblem(text) {
 // ---------------------------------------------------------------- secrets
 
 /*
- * The board's secret scan (backend/tools/check-all.mjs, SECRET_PATTERNS), pattern for pattern,
- * plus two stricter forms: a private-key header on its own, and the service-account markers.
+ * The board's signed-JWT pattern, run so that the time stays linear in the text. Tried at every
+ * "eyJ" where a match can start, it read from each one to the end of its run of [A-Za-z0-9_-] and
+ * back, so a run like "eyJ-eyJ-…" took time in the square of its length (a 20,000-character body
+ * of such runs, every part under 4,000, about 0.1 s). From a later "eyJ" of the same run,
+ * [A-Za-z0-9_-]{10,} must end where it ends from the first one, with fewer characters, so the
+ * pattern can match there only if it matches at the first: only the first "eyJ" of each run is
+ * tried, and the match is the pattern's own.
+ */
+const JWT = /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}/y;
+const JWT_RUN = /\beyJ[A-Za-z0-9_-]*/g;
+const JWT_PATTERN = Object.freeze({
+  exec(text) {
+    JWT_RUN.lastIndex = 0;
+    for (let run = JWT_RUN.exec(text); run !== null; run = JWT_RUN.exec(text)) {
+      JWT.lastIndex = run.index;
+      const match = JWT.exec(text);
+      if (match !== null) return match;
+    }
+    return null;
+  },
+});
+
+/*
+ * The board's secret scan (backend/tools/check-all.mjs, SECRET_PATTERNS), pattern for pattern
+ * (the signed JWT through JWT_PATTERN, above), plus two stricter forms: a private-key header on
+ * its own, and the service-account markers.
  * A value is checked as typed, URL-decoded, and as JSON text (the content files are JSON, so a
  * line break becomes the two characters \n there, which the board's private-key pattern reads).
  */
@@ -184,7 +241,7 @@ const SECRET_PATTERNS = Object.freeze([
   /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
   /\bxox[abposr]-[0-9A-Za-z-]{10,}/,
   /\b[rs]k_live_[0-9A-Za-z]{20,}/,
-  /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}/,
+  JWT_PATTERN,
   /\b(?:LINE_CHANNEL_SECRET|LOG_HMAC_KEYS?_OLD|LOG_HMAC_KEY|APP_SECRET|SVC_PASSWORD|CLOUDFLARE_API_TOKEN)\s*[=:]\s*["']?[A-Za-z0-9_+/=-]{20,}/,
 ]);
 
@@ -386,19 +443,269 @@ export function paragraphsSecretProblem(text) {
   return secretProblem(value) || secretProblem(textToParagraphs(value));
 }
 
+// ---------------------------------------------------------------- article bodies (articles.js `body`)
+
+/*
+ * content/articles.js `body` is HTML that js/article.js inserts as it is. The editor never sends
+ * HTML: it edits plain text with a few marks at the start of a line, and the Worker builds the
+ * HTML from escaped text (articleTextToHtml; src/text.js reads stored HTML back as text):
+ *
+ *   ## หัวข้อ     <h2>            ### หัวข้อย่อย   <h3>           (a heading is one line)
+ *   - ข้อ         a <ul> item     1. ข้อ          an <ol> item   (numbered on from the first number)
+ *   > ข้อความ     a line of a <blockquote>: "> บาลี: …" is <p class="pali">, "> — …" (or "> - …")
+ *                 is <cite>, any other line <p>
+ *   **คำ**        <strong>, anywhere in a line
+ *   other lines   <p>; lines next to each other are joined with a space
+ * A blank line ends a paragraph, a list or a quote. A line of another kind ends it too, so a
+ * heading, a list item or a quote line works with or without a blank line before it. A line that
+ * is a mark and nothing else ("-", "1.", "##") is no mark: it is a paragraph of its own.
+ *
+ * The text the editor gets back when the entry is opened again is the HTML read back
+ * (articleHtmlToText in src/text.js), which articleCanonicalText gives without the HTML: blocks
+ * one blank line apart, whitespace runs as one space, a numbered list counting on from its first
+ * number. Its HTML is the same, and the limits are measured on it (articleTextLength,
+ * articleLongestPart), so a body measures the same as typed and as opened again.
+ */
+
+const ARTICLE_HEADING = /^(#{2,3})\s+(.+)$/;
+const UL_ITEM = /^[-•*]\s+/;
+const OL_ITEM = /^(\d{1,3})[.)]\s+/;
+// A later item of an open numbered list. Its number is not used (the list counts on from its
+// first number), so it may have more digits: the text read back from a list that counts past 999.
+const OL_NEXT = /^\d+[.)]\s+/;
+// A mark with nothing after it on its line. As part of a paragraph it would start the <p>, and the
+// text read back ("1. …") would then be a list item.
+const BARE_MARK = /^(?:#{2,3}|[-•*]|\d{1,3}[.)])$/;
+const QUOTE_MARK = /^>\s?/;
+// An em dash or "--", or a hyphen or an en dash with a space after it (both easier to type on a
+// phone) or alone on the line (a source still to be written, dropped like an empty "> —").
+const CITE_MARK = /^(?:—|--|[-–](?=\s|$))\s*/;
+const PALI_MARK = 'บาลี:';
+const BOLD = /\*\*(?=\S)([\s\S]*?\S)\*\*/g;
+// How the text read back writes the start of each kind of quote line.
+const QUOTE_PREFIX = Object.freeze({ cite: '> — ', pali: `> ${PALI_MARK} `, p: '> ' });
+
+/** Whitespace runs as one space, trimmed: a line of the text read back. */
+function collapse(text) {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * The end of the last "**" that can close a bold run (one right after a non-space character), or
+ * 0. BOLD runs only up to there: every opener before it finds a closer, so the pattern stays
+ * linear. On the whole text, each opener with no closer after it would scan to the end again,
+ * which is quadratic on text such as "**a **a **a …".
+ */
+function boldEnd(s) {
+  for (let i = s.length - 2; i >= 1; i--) {
+    if (s[i] === '*' && s[i + 1] === '*' && /\S/.test(s[i - 1])) return i + 2;
+  }
+  return 0;
+}
+
+/** Escaped text with **…** turned into <strong>. An unpaired ** stays as it is. */
+function inlineHtml(text) {
+  const s = escapeHtml(text);
+  const end = boldEnd(s);
+  return s.slice(0, end).replace(BOLD, '<strong>$1</strong>') + s.slice(end);
+}
+
+/**
+ * One quote line (its ">" removed) -> { kind: 'cite' | 'pali' | 'p', text }, or null when nothing
+ * is left of it (an empty line, or a source or pali mark with nothing after it).
+ */
+function quoteLine(line) {
+  if (CITE_MARK.test(line)) {
+    const text = line.replace(CITE_MARK, '');
+    return text ? { kind: 'cite', text } : null;
+  }
+  if (line.startsWith(PALI_MARK)) {
+    const text = line.slice(PALI_MARK.length).trim();
+    return text ? { kind: 'pali', text } : null;
+  }
+  return line ? { kind: 'p', text: line } : null;
+}
+
+/**
+ * The blocks of an article text: { type: 'h2' | 'h3' | 'p' | 'ul' | 'ol' | 'quote', lines, start }.
+ * `lines` are trimmed and without their marks (a quote's lines: quoteLine results, empty ones
+ * dropped); `start` is the first number of an ol.
+ */
+function articleBlocks(text) {
+  const blocks = [];
+  let open = null;
+  const add = (type, line, start = 1) => {
+    if (!open || open.type !== type) {
+      open = { type, lines: [], start };
+      blocks.push(open);
+    }
+    open.lines.push(line);
+  };
+  const alone = (type, line) => {
+    blocks.push({ type, lines: [line], start: 1 });
+    open = null;
+  };
+  const lines = String(text).replace(/\r\n?|\u{2028}/gu, '\n').replace(/\u{2029}/gu, '\n\n').split('\n');
+  for (const raw of lines) {
+    const line = raw.trim();
+    const heading = ARTICLE_HEADING.exec(line);
+    const ol = OL_ITEM.exec(line);
+    if (!line) open = null;
+    else if (heading) alone(heading[1].length === 2 ? 'h2' : 'h3', heading[2]);
+    else if (QUOTE_MARK.test(line)) add('quote', line.replace(QUOTE_MARK, '').trim());
+    else if (UL_ITEM.test(line)) add('ul', line.replace(UL_ITEM, ''));
+    else if (open && open.type === 'ol' && OL_NEXT.test(line)) add('ol', line.replace(OL_NEXT, ''));
+    else if (ol) add('ol', line.replace(OL_ITEM, ''), Number(ol[1]));
+    else if (BARE_MARK.test(line)) alone('p', line);
+    else add('p', line);
+  }
+  for (const block of blocks) {
+    if (block.type === 'quote') block.lines = block.lines.map(quoteLine).filter(Boolean);
+  }
+  return blocks.filter((block) => block.lines.length);
+}
+
+/**
+ * Article text (as cleanText reads it) -> the HTML the Worker stores in `body`. Every text is
+ * escaped; the only tags are the ones listed above. src/text.js re-exports it, and the editor UI
+ * uses it to compare and check a body the way the Worker does.
+ */
+export function articleTextToHtml(text) {
+  if (text == null) return '';
+  const items = (lines) => lines.map((line) => `<li>${inlineHtml(line)}</li>`).join('\n');
+  const quote = ({ kind, text: part }) =>
+    kind === 'cite' ? `<cite>${inlineHtml(part)}</cite>` : `<p${kind === 'pali' ? ' class="pali"' : ''}>${inlineHtml(part)}</p>`;
+  const out = [];
+  for (const { type, lines, start } of articleBlocks(text)) {
+    if (type === 'h2' || type === 'h3') out.push(`<${type}>${inlineHtml(lines[0])}</${type}>`);
+    else if (type === 'p') out.push(`<p>${inlineHtml(lines.join(' '))}</p>`);
+    else if (type === 'ul') out.push(`<ul>\n${items(lines)}\n</ul>`);
+    else if (type === 'ol') out.push(`<ol${start === 1 ? '' : ` start="${start}"`}>\n${items(lines)}\n</ol>`);
+    else out.push(`<blockquote>${lines.map(quote).join('')}</blockquote>`);
+  }
+  return out.join('\n');
+}
+
+/**
+ * The text the editor gets back for an article text (as cleanText reads it) when the entry is
+ * opened again: articleHtmlToText of its HTML (src/text.js), which a test compares with this.
+ */
+export function articleCanonicalText(text) {
+  const out = [];
+  for (const { type, lines, start } of articleBlocks(String(text ?? ''))) {
+    if (type === 'h2' || type === 'h3') out.push(`${type === 'h2' ? '##' : '###'} ${collapse(lines[0])}`);
+    else if (type === 'p') out.push(collapse(lines.join(' ')));
+    else if (type === 'ul') out.push(lines.map((line) => `- ${collapse(line)}`).join('\n'));
+    else if (type === 'ol') out.push(lines.map((line, i) => `${start + i}. ${collapse(line)}`).join('\n'));
+    else out.push(lines.map(({ kind, text: part }) => QUOTE_PREFIX[kind] + collapse(part)).join('\n'));
+  }
+  return out.join('\n\n');
+}
+
+/**
+ * The length of an article text for the 20,000-character rule: the length of the text read back
+ * (articleCanonicalText), so a body measures the same as typed and as opened again.
+ */
+export function articleTextLength(text) {
+  return articleCanonicalText(text).length;
+}
+
+/**
+ * The length of the longest part of an article text, for the 4,000-character rule: a paragraph
+ * (its lines joined), a heading, a list item or the text of a quote line, each as it is read back
+ * (whitespace runs as one space, a quote line without its marks).
+ */
+export function articleLongestPart(text) {
+  let longest = 0;
+  for (const { type, lines } of articleBlocks(String(text ?? ''))) {
+    const parts = type === 'p' ? [lines.join(' ')] : type === 'quote' ? lines.map((line) => line.text) : lines;
+    for (const part of parts) longest = Math.max(longest, collapse(part).length);
+  }
+  return longest;
+}
+
+/** An article body as the Worker compares two of them: the HTML it becomes, whitespace runs as one space. */
+export function articleBodyKey(text) {
+  return articleTextToHtml(cleanText(text)).replace(/\s+/g, ' ');
+}
+
+/**
+ * The secret message for a changed article body (the text as cleanText reads it), or null,
+ * checked as typed and as the HTML that would be stored, like paragraphsSecretProblem. The Worker
+ * and the editor UI both call this.
+ */
+export function articleSecretProblem(text) {
+  const value = String(text ?? '');
+  return secretProblem(value) || secretProblem(articleTextToHtml(value));
+}
+
+/**
+ * A stored article body as articleBodyCheck takes it: `text` and `hasMarkup` are what
+ * articleHtmlToText (src/text.js) reads from the stored HTML (the editor UI gets both in the view,
+ * as bodyText and bodyHasMarkup). Returns the text (cleanText), or null when the entry has no body:
+ * none at all, or HTML with no text and nothing the text form cannot hold ("", empty paragraphs).
+ * A body with markup but no text reads back as "" with hasMarkup, and is a body: an unchanged save
+ * keeps it. That is an image or an embed alone, and also markup written by hand that shows nothing
+ * (<p><br></p>, a comment): the editor sees the note, and the reader does not judge what a tag shows.
+ */
+export function articleStoredText(text, hasMarkup) {
+  const value = cleanText(typeof text === 'string' ? text : '');
+  return value || hasMarkup === true ? value : null;
+}
+
+/**
+ * The check of an article body that the Worker (articleBodyField in src/validate.js) and the editor
+ * UI share, step by step, so the two never disagree. `text` is the body as cleanText reads it;
+ * `storedText` the stored body (articleStoredText), or null for a new entry or one with no body.
+ * `limits` is { max, partMax } (20,000 and 4,000). Returns { code } with code:
+ * - 'tooLong' before anything is converted, for a text over twice the larger of `max` and the
+ *   stored text (an unchanged save sends the stored text back, with its line breaks as typed),
+ *   with each run of spaces (any but a line break) counted as one character, as the counter
+ *   counts one inside a line (a run at a line's start or end, or on a blank line, the counter
+ *   does not count at all), and every line break counted (each one costs the steps below far
+ *   more than a space does); and,
+ *   as a cap on the work and on the HTML stored (spaces inside a line are stored as typed), a
+ *   text over four times that as typed, which only a text of mostly spaces reaches: 80,000
+ *   spaces of 3 bytes (U+3000) with every other field full is about 285 KB, well under the
+ *   journal's 452 KB (WRITE_BODY_LIMIT in src/app.js);
+ * - 'keep' for a text that says the same as the stored body (articleBodyKey): the stored HTML
+ *   stays and is not checked again, so a body written by hand stays saveable while it is
+ *   unchanged (an image alone too: its text "" is sent back as "");
+ * - 'required' for a text with nothing to show (empty, or only empty quote lines);
+ * - 'tooLong' or 'part' for a text longer than `max`, or with a part longer than `partMax`,
+ *   measured as the text is read back (articleTextLength, articleLongestPart);
+ * - 'secret' (with `message`) for a text that looks like it holds a secret;
+ * - 'ok': the Worker stores articleTextToHtml(text).
+ */
+export function articleBodyCheck(text, storedText, limits) {
+  const hasBody = typeof storedText === 'string';
+  const room = Math.max(limits.max, hasBody ? storedText.length : 0);
+  if (text.length > 4 * room || text.replace(/[^\S\n]+/g, ' ').length > 2 * room) return { code: 'tooLong' };
+  if (hasBody && articleBodyKey(text) === articleBodyKey(storedText)) return { code: 'keep' };
+  if (!articleTextToHtml(text)) return { code: 'required' };
+  if (articleTextLength(text) > limits.max) return { code: 'tooLong' };
+  if (articleLongestPart(text) > limits.partMax) return { code: 'part' };
+  const message = articleSecretProblem(text);
+  return message ? { code: 'secret', message } : { code: 'ok' };
+}
+
 // ---------------------------------------------------------------- ids
 
 /**
  * Element ids of academic.html and journals.html: an article or a journal is rendered as
  * <article id="<its id>">, so its id must not repeat one of these (main.js finds its toast by id,
  * the skip link jumps to #main, and each card's heading is "paper-<n>-title" or
- * "journal-<n>-title").
+ * "journal-<n>-title"). journals.html also shows the club's own journal (js/journals.js): its parts
+ * are latest, all-issues, academic-journals and ids that start with "cj-", and the page gives no
+ * id to a journal's card whose id is one of these, so journals.html#<id> would not find the card.
+ * test/kinds.test.mjs checks every fixed id of these pages and their scripts against this list.
  */
 const PAGE_IDS = Object.freeze({
   academic: new Set(['main', 'site-header', 'site-footer', 'site-nav', 'site-toast', 'academic-list']),
-  journals: new Set(['main', 'site-header', 'site-footer', 'site-nav', 'site-toast', 'journal-list']),
+  journals: new Set(['main', 'site-header', 'site-footer', 'site-nav', 'site-toast', 'journal-list',
+    'latest', 'all-issues', 'academic-journals']),
 });
-const GENERATED_IDS = Object.freeze({ academic: /^paper-\d+-title$/, journals: /^journal-\d+-title$/ });
+const GENERATED_IDS = Object.freeze({ academic: /^paper-\d+-title$/, journals: /^(?:journal-\d+-title$|cj-)/ });
 
 /** The Thai message when a new entry's id is one the public page uses itself, or null. */
 export function reservedIdProblem(id, kind) {

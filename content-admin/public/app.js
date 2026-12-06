@@ -4,16 +4,19 @@
  * Editors keep the site's content lists up to date: teacher biographies (content/teachers.js),
  * academic articles (academic.js), journals (journals.js), Dhamma media (media.js), activities
  * (activities.js), Dhamma articles (articles.js) and the Buddha's words on the home page
- * (teachings.js). Each kind's form is declared in KINDS and its field specs. Every save goes to the Worker's /api (DESIGN.md §6), which commits to GitHub; the public
- * site redeploys in about 1–2 minutes.
+ * (teachings.js). Each kind's form is declared in KINDS and its field specs. Every save goes to
+ * the Worker's /api (DESIGN.md §6), which commits to GitHub; the public site redeploys within
+ * about 2–10 minutes.
  *
  * Plain ES2022 module: no build step, no dependencies. Two small modules beside it:
  *   rules.js      the Worker's text normalization (cleanLine, cleanText), its link, secret and
- *                 reserved-id rules, and the bio HTML it stores (textToParagraphs, checked by
- *                 paragraphsSecretProblem), shared with the Worker (src/validate.js)
+ *                 reserved-id rules, the bio HTML it stores (textToParagraphs, checked by
+ *                 paragraphsSecretProblem), the article body check (articleBodyCheck, and
+ *                 articleTextLength for the counter) and the entries a fixed page links to
+ *                 (linkedFrom), shared with the Worker (src/validate.js)
  *   form-diff.js  comparing form values: which fields the editor changed (for the box after
- *                 "โหลดข้อมูลล่าสุด"), and which bio or teaching text the Worker keeps as it is
- *                 stored (sameParagraphs)
+ *                 "โหลดข้อมูลล่าสุด"), and which bio, teaching or article text the Worker keeps
+ *                 as it is stored (sameParagraphs, sameArticleBody)
  * Sections:
  *   1. Constants: server messages, field definitions (the labels of §13.1), limits
  *   2. Small helpers: DOM building, icons, text, dates and links
@@ -35,10 +38,12 @@
  */
 
 import {
-  ARTICLE_TOPICS, cleanLine, cleanText, paragraphsSecretProblem, reservedIdProblem, secretProblem, sitePathProblem, urlProblem,
-  youtubeIdOf,
+  ARTICLE_TOPICS, articleBodyCheck, articleStoredText, articleTextLength, cleanLine, cleanText, linkedFrom,
+  paragraphsSecretProblem, reservedIdProblem, secretProblem, sitePathProblem, urlProblem, youtubeIdOf,
 } from './rules.js';
-import { displayText, editorChanges, isObject, mergeTyped, paragraphsOf, previousRows, sameParagraphs } from './form-diff.js';
+import {
+  displayText, editorChanges, isObject, mergeTyped, paragraphsOf, previousRows, sameParagraphs,
+} from './form-diff.js';
 
 /* ======================================================================== 1. constants */
 
@@ -68,6 +73,7 @@ const MESSAGES = Object.freeze({
   gone: 'รายการนี้ถูกลบไปแล้ว',
   conflict: 'มีผู้แก้ไขรายการนี้ก่อนคุณ กรุณาโหลดข้อมูลล่าสุด',
   format: 'ไฟล์เนื้อหาถูกแก้ด้วยมือในรูปแบบที่ระบบอ่านไม่ได้ กรุณาแจ้งผู้ดูแลระบบ',
+  linked: 'หน้าอื่นของเว็บไซต์มีลิงก์มาที่รายการนี้ จึงลบจากระบบนี้ไม่ได้ ถ้าต้องการลบ กรุณาแจ้งผู้ดูแลระบบ',
   github_auth: 'ระบบบันทึกไม่ได้ เพราะสิทธิ์เข้าถึง GitHub ไม่ถูกต้องหรือหมดอายุ กรุณาแจ้งผู้ดูแลระบบ',
   github_unavailable: 'GitHub ไม่ตอบสนอง กรุณาลองใหม่อีกครั้ง',
   busy: 'มีการบันทึกพร้อมกันหลายรายการ ยังไม่ได้บันทึก กรุณากดบันทึกอีกครั้ง',
@@ -117,12 +123,21 @@ const V = Object.freeze({
  *   line        one line of text
  *   longline    one paragraph of text in a growing box (the server joins line breaks with spaces)
  *   paragraphs  several paragraphs separated by blank lines (bioText, teachingText)
+ *   article     an article body: paragraphs with headings, lists and quotes (bodyText, the marks
+ *               of articleTextToHtml in rules.js)
  *   url         an https link
+ *   youtube     a YouTube link or video id (media)
+ *   sitelink    an https link or a page of this site (a journal's related articles)
  *   int         a whole number, or empty
  *   date        YYYY-MM-DD, or empty
  *   radio       one of `options`
  *   list        repeatable rows of one text each (`item` is line or longline)
  *   pairs       repeatable rows of several texts each (`sub`)
+ * Optional spec keys: requiredMsg (the field is required; its label says so), requiredIf(item)
+ * (the label says so for that entry; validate() has the rule), onlyIf(item) (the field is shown
+ * and sent only for such an entry), keepStored (a radio: a stored text that is not an option is
+ * offered as an extra option, as the Worker keeps it; choiceField), hint and hint2, defaultNew,
+ * markupKey.
  */
 const TEACHER_FIELDS = {
   id: { type: 'id', max: 60, label: 'รหัสหน้า (ภาษาอังกฤษ)', hint: 'ใช้ในลิงก์ เช่น luangpu-thet ใช้ a–z ตัวเลข และขีดกลาง ตั้งแล้วเปลี่ยนไม่ได้' },
@@ -234,10 +249,24 @@ const JOURNAL_FIELDS = {
   checked: { type: 'date', label: 'วันที่ตรวจข้อมูล', hint: 'หน้าเว็บแสดงว่า "ตรวจสอบเมื่อ" วันนี้' },
 };
 
+/**
+ * `sample` of media, activities and articles: shown only on demo content from when the site was
+ * built, so the club can mark it as its own once rewritten (sampleField in src/validate.js).
+ */
+const SAMPLE_FIELD = {
+  type: 'radio', label: 'เนื้อหาตัวอย่าง', onlyIf: (item) => Boolean(item && item.sample === true),
+  requiredMsg: 'กรุณาเลือกว่ารายการนี้ยังเป็นเนื้อหาตัวอย่างหรือไม่',
+  hint: 'รายการนี้เป็นเนื้อหาสาธิตที่ใส่ไว้ตอนจัดทำเว็บไซต์ เมื่อแก้เป็นเนื้อหาของชมรมแล้ว ให้เลือก “เป็นเนื้อหาจริงของชมรมแล้ว”',
+  options: [
+    { value: 'true', title: 'ยังเป็นเนื้อหาตัวอย่าง:', desc: 'หน้าเว็บแสดงป้าย “ตัวอย่าง”' },
+    { value: 'false', title: 'เป็นเนื้อหาจริงของชมรมแล้ว:', desc: 'เอาป้าย “ตัวอย่าง” ออก' },
+  ],
+};
+
 const MEDIA_FIELDS = {
   id: { type: 'id', max: 80, label: 'รหัสรายการ (ภาษาอังกฤษ)', hint: 'เช่น luangpu-mun-desana-1 ใช้ a–z ตัวเลข และขีดกลาง ตั้งแล้วเปลี่ยนไม่ได้' },
   type: {
-    type: 'radio', label: 'ประเภท', requiredMsg: 'กรุณาเลือกประเภทสื่อ', defaultNew: 'audio',
+    type: 'radio', label: 'ประเภท', requiredMsg: 'กรุณาเลือกประเภทสื่อ', defaultNew: 'audio', keepStored: true,
     options: [
       { value: 'audio', title: 'เสียงธรรม:', desc: 'แสดงป้าย "เสียงธรรม"' },
       { value: 'video', title: 'วิดีโอ:', desc: 'แสดงป้าย "วิดีโอ"' },
@@ -247,19 +276,22 @@ const MEDIA_FIELDS = {
   speaker: { type: 'longline', max: 300, label: 'ผู้แสดงธรรม / ผู้อ่าน' },
   youtubeId: {
     type: 'youtube', label: 'ลิงก์ YouTube', lang: 'en',
+    // Required unless the item plays a file of the club's own (src), which the admin cannot add.
+    requiredIf: (item) => !(item && item.src),
     hint: 'วางลิงก์วิดีโอจาก YouTube เช่น https://www.youtube.com/watch?v=… ระบบจะเก็บเฉพาะรหัสวิดีโอ',
   },
   duration: { type: 'line', max: 20, label: 'ความยาว', hint: 'เช่น 45:12 หรือ 1:02:30' },
   recorded: { type: 'longline', max: 300, label: 'วันที่แสดงธรรม (ถ้าทราบ)' },
   source: { type: 'longline', max: 300, label: 'แหล่งที่มา', hint: 'เช่น ชื่อช่อง YouTube' },
   description: { type: 'longline', max: 2000, rows: 4, label: 'คำอธิบายสั้น ๆ' },
+  sample: SAMPLE_FIELD,
 };
 
 const ACTIVITY_FIELDS = {
   id: { type: 'id', max: 80, label: 'รหัสกิจกรรม (ภาษาอังกฤษ)', hint: 'เช่น 2027-01-15-dhamma-camp ใช้ a–z ตัวเลข และขีดกลาง ตั้งแล้วเปลี่ยนไม่ได้' },
   title: { type: 'longline', max: 300, label: 'ชื่อกิจกรรม', requiredMsg: 'กรุณากรอกชื่อกิจกรรม' },
   status: {
-    type: 'radio', label: 'สถานะที่แสดง', requiredMsg: 'กรุณาเลือกการแสดงสถานะ', defaultNew: 'auto',
+    type: 'radio', label: 'สถานะที่แสดง', requiredMsg: 'กรุณาเลือกการแสดงสถานะ', defaultNew: 'auto', keepStored: true,
     options: [
       { value: 'auto', title: 'ตามวันที่:', desc: 'ระบบแยก "กำลังจะมาถึง" กับ "ผ่านไปแล้ว" ให้เอง' },
       { value: 'upcoming', title: 'กำลังจะมาถึง:', desc: 'แสดงในกิจกรรมที่กำลังจะมาถึงเสมอ' },
@@ -272,21 +304,22 @@ const ACTIVITY_FIELDS = {
   location: { type: 'longline', max: 300, label: 'สถานที่' },
   description: { type: 'longline', max: 3000, rows: 5, label: 'รายละเอียด' },
   link: { type: 'url', label: 'ลิงก์โพสต์ประกาศ (เช่น Facebook)' },
+  sample: SAMPLE_FIELD,
 };
 
-const BODY_HINT = 'เว้นบรรทัดว่างระหว่างย่อหน้า ขึ้นต้นบรรทัดด้วย ## เป็นหัวข้อ, - เป็นรายการ, 1. เป็นรายการเรียงลำดับ';
-const BODY_HINT2 = 'ขึ้นต้นด้วย > เป็นกรอบพุทธพจน์ (> บาลี: … เป็นภาษาบาลี และ > — … เป็นที่มา) และใส่ **คำ** เพื่อทำตัวหนา';
+const BODY_HINT = 'ย่อหน้าใหม่ให้เว้นบรรทัดว่าง บรรทัดที่ขึ้นต้นด้วย ## เป็นหัวข้อ (### หัวข้อย่อย) ขึ้นต้นด้วย - เป็นรายการ และ 1. 2. 3. เป็นรายการเรียงลำดับ';
+const BODY_HINT2 = 'บรรทัดที่ขึ้นต้นด้วย > อยู่ในกรอบพุทธพจน์ (> บาลี: … เป็นภาษาบาลี และ > — … หรือ > - … เป็นที่มา) ใส่ **คำ** เพื่อทำตัวหนา';
 
 const ARTICLE_FIELDS = {
   id: { type: 'id', max: 80, label: 'รหัสบทความ (ภาษาอังกฤษ)', hint: 'ใช้ในลิงก์ article.html?id=… เช่น anapanasati-basics ตั้งแล้วเปลี่ยนไม่ได้' },
   title: { type: 'longline', max: 300, label: 'ชื่อบทความ', requiredMsg: 'กรุณากรอกชื่อบทความ' },
   topic: {
-    type: 'radio', label: 'หมวดธรรมะ', requiredMsg: 'กรุณาเลือกหมวดธรรมะ',
+    type: 'radio', label: 'หมวดธรรมะ', requiredMsg: 'กรุณาเลือกหมวดธรรมะ', keepStored: true,
     options: ARTICLE_TOPICS.map((t) => ({ value: t, title: t, desc: '' })),
   },
   excerpt: { type: 'longline', max: 600, rows: 3, label: 'คำโปรย', requiredMsg: 'กรุณากรอกคำโปรย', hint: '1–2 ประโยค แสดงบนการ์ดบทความ' },
   bodyText: {
-    type: 'paragraphs', max: 20000, paraMax: 4000, rows: 14, label: 'เนื้อหาบทความ', requiredMsg: 'กรุณากรอกเนื้อหาบทความ',
+    type: 'article', max: 20000, paraMax: 4000, rows: 14, label: 'เนื้อหาบทความ', requiredMsg: 'กรุณากรอกเนื้อหาบทความ',
     hint: BODY_HINT, hint2: BODY_HINT2, markupKey: 'bodyHasMarkup',
   },
   author: { type: 'line', max: 150, label: 'ผู้เขียน / ผู้เรียบเรียง' },
@@ -301,6 +334,7 @@ const ARTICLE_FIELDS = {
     type: 'list', item: 'line', itemMax: 60, maxItems: 20,
     label: 'คำสำคัญ', itemName: 'คำสำคัญ', addLabel: 'เพิ่มคำสำคัญ',
   },
+  sample: SAMPLE_FIELD,
 };
 
 const TEACHING_FIELDS = {
@@ -361,7 +395,7 @@ const KINDS = {
   },
   journals: {
     title: 'วารสารวิชาการ',
-    intro: 'วารสารที่แสดงในหน้าวารสารวิชาการของเว็บไซต์ เรียงตามลำดับบนหน้าเว็บ',
+    intro: 'วารสารที่แสดงในส่วนวารสารวิชาการของหน้าวารสารบนเว็บไซต์ เรียงตามลำดับบนหน้าเว็บ (วารสารของชมรมแต่ละฉบับยังแก้ผ่านระบบนี้ไม่ได้)',
     addLabel: 'เพิ่มวารสาร',
     newTitle: 'เพิ่มวารสาร',
     editEyebrow: 'แก้ไขวารสารวิชาการ',
@@ -393,10 +427,10 @@ const KINDS = {
     deleteConfirm: 'รายการนี้จะหายจากเว็บไซต์ภายในราว 2–10 นาที ถ้าลบผิด ต้องให้ผู้ดูแลระบบช่วยกู้คืน',
     fields: MEDIA_FIELDS,
     sections: [
-      { title: 'ข้อมูลรายการ', fields: ['id', 'type', 'title', 'speaker'] },
+      { title: 'ข้อมูลรายการ', fields: ['id', 'sample', 'type', 'title', 'speaker'] },
       { title: 'ลิงก์และรายละเอียด', fields: ['youtubeId', 'duration', 'recorded', 'source', 'description'] },
     ],
-    inputKeys: ['type', 'title', 'speaker', 'duration', 'recorded', 'source', 'description', 'youtubeId'],
+    inputKeys: ['type', 'title', 'speaker', 'duration', 'recorded', 'source', 'description', 'youtubeId', 'sample'],
     nameOf: (item) => (item && (item.title || item.id)) || '',
     card: (item) => ({
       badges: [{ text: item.type === 'video' ? 'วิดีโอ' : 'เสียงธรรม', cls: 'badge-type' }, sampleBadge(item)],
@@ -415,11 +449,11 @@ const KINDS = {
     deleteConfirm: 'กิจกรรมนี้จะหายจากเว็บไซต์ภายในราว 2–10 นาที ถ้าลบผิด ต้องให้ผู้ดูแลระบบช่วยกู้คืน',
     fields: ACTIVITY_FIELDS,
     sections: [
-      { title: 'ข้อมูลกิจกรรม', fields: ['id', 'title', 'status'] },
+      { title: 'ข้อมูลกิจกรรม', fields: ['id', 'sample', 'title', 'status'] },
       { title: 'วัน เวลา และสถานที่', fields: ['date', 'endDate', 'time', 'location'] },
       { title: 'รายละเอียด', fields: ['description', 'link'] },
     ],
-    inputKeys: ['title', 'date', 'endDate', 'time', 'location', 'description', 'status', 'link'],
+    inputKeys: ['title', 'date', 'endDate', 'time', 'location', 'description', 'status', 'link', 'sample'],
     nameOf: (item) => (item && (item.title || item.id)) || '',
     card: (item) => ({
       badges: [sampleBadge(item)],
@@ -428,7 +462,7 @@ const KINDS = {
   },
   articles: {
     title: 'บทความธรรมะ',
-    intro: 'บทความในคลังธรรมะ และบทความล่าสุดบนหน้าแรก บทความใหม่จะอยู่บนสุด',
+    intro: 'บทความในคลังธรรมะ และบทความล่าสุดบนหน้าแรก หน้าเว็บเรียงบทความตามวันที่เผยแพร่ ใหม่สุดก่อน',
     addLabel: 'เพิ่มบทความ',
     newTitle: 'เพิ่มบทความธรรมะ',
     editEyebrow: 'แก้ไขบทความธรรมะ',
@@ -438,12 +472,12 @@ const KINDS = {
     deleteConfirm: 'บทความนี้จะหายจากเว็บไซต์ภายในราว 2–10 นาที ถ้าลบผิด ต้องให้ผู้ดูแลระบบช่วยกู้คืน',
     fields: ARTICLE_FIELDS,
     sections: [
-      { title: 'ข้อมูลบทความ', fields: ['id', 'title', 'topic', 'excerpt'] },
+      { title: 'ข้อมูลบทความ', fields: ['id', 'sample', 'title', 'topic', 'excerpt'] },
       { title: 'เนื้อหา', fields: ['bodyText'] },
       { title: 'ผู้เขียนและการเผยแพร่', fields: ['author', 'teacher', 'date', 'source'] },
       { title: 'อ้างอิงและคำสำคัญ', fields: ['sources', 'tags'] },
     ],
-    inputKeys: ['title', 'topic', 'tags', 'author', 'teacher', 'source', 'sources', 'date', 'excerpt', 'bodyText'],
+    inputKeys: ['title', 'topic', 'tags', 'author', 'teacher', 'source', 'sources', 'date', 'excerpt', 'bodyText', 'sample'],
     nameOf: (item) => (item && (item.title || item.id)) || '',
     card: (item) => ({
       badges: [item.topic ? { text: String(item.topic), cls: 'badge-type' } : null, sampleBadge(item)],
@@ -467,6 +501,9 @@ const KINDS = {
     card: (item) => ({ title: item.thai, sub: item.source }),
   },
 };
+
+/** The kinds whose id is part of a page link on the site (teacher.html?id=…, academic.html#…). */
+const ID_IN_LINK = new Set(['teachers', 'academic', 'journals', 'articles']);
 
 /** The kinds whose new entries go first in their file (src/app.js NEW_FIRST). */
 const NEW_FIRST = new Set(['academic', 'media', 'activities', 'articles', 'teachings']);
@@ -646,7 +683,25 @@ function publicPageUrl(kind, item) {
   }
   if (kind === 'academic' || kind === 'journals') return `${state.siteUrl}/${kind}.html#${id}`;
   if (kind === 'articles') return `${state.siteUrl}/article.html?id=${id}`;
+  if (kind === 'activities' && isPastActivity(item)) return `${publicListUrl(kind)}?tab=past`;
   return publicListUrl(kind);
+}
+
+/** Today in Thailand, YYYY-MM-DD (the site compares an activity's date with the visitor's today). */
+function todayInThailand() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit' })
+    .format(new Date());
+}
+
+/**
+ * True when activities.html lists the activity under "กิจกรรมที่ผ่านมา" (js/main.js
+ * activityStatus): status past, or status auto (stored null) with its last day before today.
+ */
+function isPastActivity(item) {
+  if (item.status === 'past') return true;
+  if (item.status === 'upcoming') return false;
+  const last = typeof item.endDate === 'string' && item.endDate ? item.endDate : item.date;
+  return !isRealDate(last) || last < todayInThailand();
 }
 
 /** The public page that lists a kind (the home page shows the teachings). */
@@ -1499,15 +1554,18 @@ class FormView {
     const box = el('section', { class: 'panel', 'aria-labelledby': id },
       el('h2', { class: 'section-title', id, text: section.title }));
     for (const entry of section.fields) {
-      box.append(Array.isArray(entry)
-        ? el('div', { class: 'field-row' }, entry.map((key) => this.buildField(key)))
-        : this.buildField(entry));
+      const node = Array.isArray(entry)
+        ? el('div', { class: 'field-row' }, entry.map((key) => this.buildField(key)).filter(Boolean))
+        : this.buildField(entry);
+      if (node) box.append(node); // append() would write a null as the text 'null'
     }
     return box;
   }
 
+  /** The field's element, or null for a field not shown for this entry (spec.onlyIf). */
   buildField(key) {
     const spec = this.cfg.fields[key];
+    if (spec.onlyIf && !spec.onlyIf(this.item)) return null;
     if (spec.type === 'id' && !this.isCreate) return this.buildIdDisplay(spec);
     if (spec.type === 'radio') return this.buildRadio(key, spec);
     if (spec.type === 'list' || spec.type === 'pairs') return this.buildList(key, spec);
@@ -1532,7 +1590,7 @@ class FormView {
   makeInput(type, { id, value = '', lang = null, rows = 2 } = {}) {
     const base = { id, class: 'input', autocomplete: 'off' };
     let input;
-    if (type === 'longline' || type === 'paragraphs') {
+    if (type === 'longline' || type === 'paragraphs' || type === 'article') {
       input = el('textarea', {
         ...base,
         class: `input ta-${rows}`,
@@ -1548,6 +1606,9 @@ class FormView {
       input = el('input', { ...base, class: 'input input-short', type: 'text', inputmode: 'numeric', autocapitalize: 'none', spellcheck: 'false', enterkeyhint: 'next' });
     } else if (type === 'id') {
       input = el('input', { ...base, type: 'text', autocapitalize: 'none', spellcheck: 'false', lang: 'en', enterkeyhint: 'next' });
+    } else if (type === 'youtube' || type === 'sitelink') {
+      // Links and video ids are case-sensitive: a phone must not capitalize or "correct" them.
+      input = el('input', { ...base, type: 'text', inputmode: 'url', autocapitalize: 'none', spellcheck: 'false', lang: 'en', enterkeyhint: 'next' });
     } else if (type === 'date') {
       // A stored date that is not YYYY-MM-DD is shown as text, so it is never silently emptied.
       const asDate = value === '' || isRealDate(value);
@@ -1566,7 +1627,8 @@ class FormView {
     const id = `f-${key}`;
     const input = this.makeInput(spec.type, { id, value: this.startValue(key), lang: spec.lang || null, rows: spec.rows || 2 });
     const describedBy = [];
-    const parts = [el('label', { class: 'label', for: id }, spec.label, spec.requiredMsg ? el('span', { class: 'req', text: ' (จำเป็น)' }) : null)];
+    const required = Boolean(spec.requiredMsg || (spec.requiredIf && spec.requiredIf(this.item)));
+    const parts = [el('label', { class: 'label', for: id }, spec.label, required ? el('span', { class: 'req', text: ' (จำเป็น)' }) : null)];
     for (const hint of [spec.hint, spec.hint2]) {
       if (!hint) continue;
       const hintId = uid('hint');
@@ -1604,7 +1666,7 @@ class FormView {
     }
 
     let counter = null;
-    if (spec.max && (spec.type === 'line' || spec.type === 'longline' || spec.type === 'paragraphs')) {
+    if (spec.max && ['line', 'longline', 'paragraphs', 'article'].includes(spec.type)) {
       counter = el('p', { class: 'counter', hidden: true });
       parts.push(counter);
     }
@@ -1632,22 +1694,34 @@ class FormView {
     return el('div', { class: 'field' },
       el('p', { class: 'label', text: spec.label }),
       el('p', { class: 'static-value', lang: 'en' }, el('code', { text: this.item.id })),
-      el('p', { class: 'hint', text: 'รหัสนี้ใช้ในลิงก์ของหน้าเว็บ จึงเปลี่ยนไม่ได้' }));
+      el('p', { class: 'hint', text: ID_IN_LINK.has(this.kind) ? 'รหัสนี้ใช้ในลิงก์ของหน้าเว็บ จึงเปลี่ยนไม่ได้' : 'รหัสนี้ใช้อ้างอิงรายการในระบบ จึงเปลี่ยนไม่ได้' }));
   }
 
   buildRadio(key, spec) {
-    const value = this.startValue(key);
+    // Read as the Worker reads it, so a stored "compiled " is the option "compiled".
+    const value = cleanLine(this.startValue(key));
     const errEl = el('p', { class: 'field-error', id: uid('err'), hidden: true });
     const inputs = [];
-    const options = spec.options.map((option) => {
-      const id = `f-${key}-${option.value}`;
+    // A stored text that is not one of the options (a topic added to the site by hand, say) stays
+    // selectable and selected where the Worker keeps it as it is (spec.keepStored: choiceField in
+    // src/validate.js), so saving the entry keeps it. Anywhere else (a teacher's status, a value
+    // that is not text) no option is selected, and the editor is asked to choose one.
+    const known = spec.options.some((option) => option.value === value);
+    const keep = Boolean(spec.keepStored && this.item && typeof this.item[key] === 'string' && value && !known);
+    const choices = keep
+      ? [...spec.options, { value, title: `${value}:`, desc: 'ค่าเดิมของรายการนี้ ซึ่งไม่อยู่ในตัวเลือกของระบบ', stored: true }]
+      : spec.options;
+    const hintEl = spec.hint ? el('p', { class: 'hint', id: uid('hint'), text: spec.hint }) : null;
+    const options = choices.map((option) => {
+      const id = option.stored ? `f-${key}-stored` : `f-${key}-${option.value}`;
       const input = el('input', { type: 'radio', name: key, id, value: option.value, checked: value === option.value });
       inputs.push(input);
       return el('label', { class: 'option', for: id }, input,
         el('span', null, el('span', { class: 'option-title', text: option.title }), ' ', el('span', { text: option.desc })));
     });
-    const wrap = el('fieldset', { class: 'field fieldset' },
+    const wrap = el('fieldset', { class: 'field fieldset', 'aria-describedby': hintEl ? hintEl.id : null },
       el('legend', { class: 'label' }, spec.label, el('span', { class: 'req', text: ' (จำเป็น)' })),
+      hintEl,
       errEl,
       el('div', { class: 'options' }, options));
     const target = {
@@ -1655,7 +1729,7 @@ class FormView {
       inputs,
       errEl,
       wrap,
-      describedBy: [],
+      describedBy: hintEl ? [hintEl.id] : [],
       get focusEl() { return inputs.find((x) => x.checked) || inputs[0]; },
     };
     for (const input of inputs) input.addEventListener('change', () => this.clearTargetError(target));
@@ -1787,6 +1861,13 @@ class FormView {
 
   buildDelete() {
     const id = uid('sec');
+    // A fixed page of the site links to this entry: the Worker refuses to delete it (409 linked).
+    const linked = linkedFrom(this.kind, this.item.id);
+    if (linked) {
+      return el('section', { class: 'panel panel-danger', 'aria-labelledby': id },
+        el('h2', { class: 'section-title', id, text: 'ลบรายการนี้' }),
+        el('p', { class: 'muted', text: `รายการนี้ลบจากระบบนี้ไม่ได้ เพราะ${linked}ลิงก์มาที่รายการนี้ ถ้าต้องการลบ กรุณาแจ้งผู้ดูแลระบบให้แก้ลิงก์นั้นก่อน` }));
+    }
     this.deleteAlerts = el('div', { class: 'panel-alerts', tabindex: '-1' });
     const button = el('button', { type: 'button', class: 'btn btn-danger-outline', 'data-write': true },
       icon('trash'), el('span', { text: 'ลบรายการนี้' }));
@@ -1817,10 +1898,12 @@ class FormView {
       const both = alsoChanged
         ? el('p', { class: 'previous-both' }, icon('alert'), el('span', { text: 'ผู้แก้ไขอีกคนแก้ช่องนี้ด้วย ตรวจข้อความในฟอร์มก่อนคัดลอก' }))
         : null;
+      // An article body keeps its lines (its lists and quotes), so it gets a taller box.
+      const rows = spec.type === 'article' ? 8 : 2;
       const parts = emptied
         ? [el('p', { class: 'previous-label', text: spec.label }), both, el('p', { class: 'previous-emptied', text: 'คุณลบข้อความในช่องนี้ไว้' })]
         : [el('label', { class: 'previous-label', for: id, text: spec.label }), both,
-          el('textarea', { id, class: 'input ta-2', rows: 2, 'data-rows': 2, readonly: true, value: text })];
+          el('textarea', { id, class: `input ta-${rows}`, rows, 'data-rows': rows, readonly: true, value: text })];
       box.append(...parts.filter(Boolean)); // append() would write a null as the text 'null'
     }
     const hide = el('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, 'ซ่อนกล่องนี้');
@@ -1957,6 +2040,18 @@ class FormView {
           }
           break;
         }
+        case 'article': {
+          // An article body, through the Worker's own check, step by step (articleBodyCheck, as
+          // articleBodyField in src/validate.js calls it): unchanged text keeps the stored HTML, so
+          // it is neither measured nor checked again.
+          const storedText = this.item ? articleStoredText(stored(key), this.item[spec.markupKey] === true) : null;
+          const result = articleBodyCheck(cleanText(value), storedText, { max: spec.max, partMax: spec.paraMax });
+          if (result.code === 'required') fail(key, spec.requiredMsg);
+          else if (result.code === 'tooLong') fail(key, V.tooLong(spec.max));
+          else if (result.code === 'part') fail(key, V.paragraph(spec.paraMax));
+          else if (result.code === 'secret') fail(key, result.message);
+          break;
+        }
         case 'url': {
           const text = cleanLine(value);
           const problem = text ? urlProblem(text) : null;
@@ -2006,7 +2101,8 @@ class FormView {
               if (!text) { if (sub.requiredMsg) fail(path, sub.requiredMsg); }
               else if (sub.type === 'url') { const problem = urlProblem(text); if (problem) fail(path, problem); else secret(path, text, kept); }
               else if (sub.type === 'sitelink') {
-                const problem = /^https:/i.test(text) ? urlProblem(text) : sitePathProblem(text);
+                // A site link kept as it is stored may name any page (sitePathProblem anyPage).
+                const problem = /^https:/i.test(text) ? urlProblem(text) : sitePathProblem(text, { anyPage: kept });
                 if (problem) fail(path, problem); else secret(path, text, kept);
               }
               else if (sub.max && text.length > sub.max) fail(path, V.tooLong(sub.max));
@@ -2332,7 +2428,10 @@ class FormView {
 }
 
 function updateCounter(counter, value, spec) {
-  const length = (spec.type === 'paragraphs' ? cleanText(value) : cleanLine(value)).length;
+  // An article body counts as the Worker measures it: as the text reads back (articleTextLength).
+  const length = spec.type === 'article'
+    ? articleTextLength(cleanText(value))
+    : (spec.type === 'paragraphs' ? cleanText(value) : cleanLine(value)).length;
   if (length < spec.max * 0.8) {
     counter.hidden = true;
     return;

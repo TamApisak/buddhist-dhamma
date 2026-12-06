@@ -7,16 +7,17 @@
  *
  * Rules that keep the content files' diffs minimal:
  * - only the documented input fields are read; anything else in the input is ignored, and keys of
- *   the stored entry that are not inputs (image, featured, sample, …) are kept untouched;
+ *   the stored entry that are not inputs (image, featured, src, …) are kept untouched;
  * - an optional field left empty is not added; if the stored entry has that key it is kept, as ""
  *   for text, [] for lists and null for numbers;
  * - a stored entry keeps its key order; a key it gains goes to its canonical place (KEY_ORDER),
  *   and a new entry is put in canonical order;
  * - bio and teaching keep their stored HTML when the submitted text says the same thing (§9).
  *
- * The string normalization (cleanLine, cleanText), the link rule, the secret rule (with the check
- * of a changed bio or teaching in the HTML it becomes, paragraphsSecretProblem) and the reserved
- * article ids come from public/rules.js, which the editor UI loads too, so both sides read the
+ * The string normalization (cleanLine, cleanText), the link rules, the secret rule (with the check
+ * of a changed bio, teaching or article body in the HTML it becomes, paragraphsSecretProblem and
+ * articleSecretProblem), the article body check (articleBodyCheck) and the reserved article ids
+ * come from public/rules.js, which the editor UI loads too, so both sides read the
  * same text and refuse the same input with the same message. Every text and link the
  * editor changes is checked for secrets (the content files are published in a public
  * repository), and the message names the part to remove. A value kept exactly as it is stored is
@@ -30,8 +31,8 @@
 import { KEY_ORDER, orderKeys } from './codec.js';
 import { articleHtmlToText, articleTextToHtml, paragraphsToText, textToParagraphs } from './text.js';
 import {
-  ARTICLE_TOPICS, URL_MAX, cleanLine, cleanText, paragraphsSecretProblem, reservedIdProblem, secretProblem, sitePathProblem,
-  urlProblem, youtubeIdOf,
+  ARTICLE_TOPICS, URL_MAX, articleBodyCheck, articleStoredText, cleanLine, cleanText,
+  paragraphsSecretProblem, reservedIdProblem, secretProblem, sitePathProblem, urlProblem, youtubeIdOf,
 } from '../public/rules.js';
 
 /** Thrown by an apply() function when validation fails; the API answers 400 `invalid` with fields. */
@@ -104,6 +105,7 @@ const MSG = Object.freeze({
   articleDate: 'กรุณาใส่วันที่เผยแพร่',
   excerpt: 'กรุณากรอกคำโปรย',
   body: 'กรุณากรอกเนื้อหาบทความ',
+  sample: 'กรุณาเลือกว่ารายการนี้ยังเป็นเนื้อหาตัวอย่างหรือไม่',
   pali: 'กรุณากรอกพุทธพจน์ภาษาบาลี',
   thai: 'กรุณากรอกคำแปลภาษาไทย',
   teachingSource: 'กรุณากรอกที่มา',
@@ -241,9 +243,11 @@ function textList(c, input, key, maxItems, maxLength, existing) {
  * A list of objects (sources, authors). `item(read, at)` gets a reader for one entry's fields and
  * returns the object to store, or null for an empty entry (which is dropped). Every text of the
  * object to store is checked for secrets, unless an entry of the stored list (in any place) has
- * that same text in that same field.
+ * that same text in that same field. `formField` names the form's field for a stored one when
+ * they differ (a journal's related link is the form's `link`, stored as `url` or `href`), so a
+ * message lands on the field the editor typed in.
  */
-function objectList(c, input, key, maxItems, item, existing) {
+function objectList(c, input, key, maxItems, item, existing, formField = {}) {
   const raw = rawList(c, input, key, maxItems);
   if (!raw) return null;
   const stored = storedOf(existing, key);
@@ -264,7 +268,7 @@ function objectList(c, input, key, maxItems, item, existing) {
     if (!value) return;
     for (const [field, text] of Object.entries(value)) {
       const secret = typeof text === 'string' ? newSecretProblem(text, kept(field, text)) : null;
-      if (secret) c.fail(`${key}.${i}.${field}`, secret);
+      if (secret) c.fail(`${key}.${i}.${Object.hasOwn(formField, field) ? formField[field] : field}`, secret);
     }
     items.push(value);
   });
@@ -559,16 +563,42 @@ function dateField(c, input, key, requiredMessage, emptyValue = '') {
   return value;
 }
 
-/** One of `choices` (input value -> stored value). Returns the input value, or '' when refused. */
-function choiceField(c, input, key, choices, message) {
+/**
+ * One of `choices` (input value -> stored value). Returns the input value, or '' when refused. A
+ * stored text that is not one of the choices (a topic added to the site by hand, say) is kept when
+ * the input sends it back unchanged, read the same way (cleanLine, as the form sends it, so a
+ * stray space is tidied): an entry must stay saveable. The form shows such a value as an extra
+ * option only for these fields (keepStored in public/app.js).
+ */
+function choiceField(c, input, key, choices, message, existing) {
   const raw = asString(own(input, key));
   const value = raw === null ? '' : cleanLine(raw);
-  if (!Object.hasOwn(choices, value)) {
-    c.fail(key, message);
-    return '';
+  if (Object.hasOwn(choices, value)) {
+    c.set(key, choices[value]);
+    return value;
   }
-  c.set(key, choices[value]);
-  return value;
+  const stored = storedOf(existing, key);
+  if (value && typeof stored === 'string' && value === cleanLine(stored)) {
+    c.set(key, value);
+    return value;
+  }
+  c.fail(key, message);
+  return '';
+}
+
+/**
+ * `sample` (media, activities, articles): demo content from when the site was built, which the
+ * site shows with a "ตัวอย่าง" badge (and hides when content/site.js showSampleContent is false).
+ * The form offers the choice only on such an entry, so the club can mark it as its own once
+ * rewritten; when the input has no `sample`, the stored value stays. A new entry is never one
+ * (CREATE_FIXED in src/app.js).
+ */
+function sampleField(c, input) {
+  const raw = own(input, 'sample');
+  if (raw === undefined || raw === null || raw === '') return;
+  const value = typeof raw === 'boolean' ? String(raw) : asString(raw);
+  if (value === 'true' || value === 'false') c.set('sample', value === 'true');
+  else c.fail('sample', MSG.sample);
 }
 
 // ---------------------------------------------------------------- journals
@@ -588,6 +618,10 @@ const JOURNAL_LINES = [
 function journalRules(c, input, existing) {
   for (const [key, max, required] of JOURNAL_LINES) lineField(c, input, key, max, required, existing);
   // A related article is a page of this site ({ title, href }) or a page of the journal ({ title, url }).
+  // A site link kept as it is stored may name a page that SITE_PAGES does not list.
+  const storedRelated = storedOf(existing, 'related');
+  const keptHref = (link) => Array.isArray(storedRelated)
+    && storedRelated.some((r) => isPlainObject(r) && own(r, 'href') === link);
   objectList(c, input, 'related', 30, (read, at) => {
     const title = read('title');
     const link = read('link');
@@ -603,10 +637,10 @@ function journalRules(c, input, existing) {
       if (problem) c.fail(`${at}.link`, problem);
       return { title, url: link };
     }
-    const problem = sitePathProblem(link);
+    const problem = sitePathProblem(link, { anyPage: keptHref(link) });
     if (problem) c.fail(`${at}.link`, problem);
     return { title, href: link };
-  }, existing);
+  }, existing, { url: 'link', href: 'link' });
   objectList(c, input, 'links', 30, (read, at) => {
     const label = read('label');
     const url = read('url');
@@ -642,7 +676,7 @@ const MEDIA_LINES = [
 ];
 
 function mediaRules(c, input, existing) {
-  choiceField(c, input, 'type', MEDIA_TYPES, MSG.mediaType);
+  choiceField(c, input, 'type', MEDIA_TYPES, MSG.mediaType, existing);
   for (const [key, max, required] of MEDIA_LINES) lineField(c, input, key, max, required, existing);
   lineField(c, input, 'duration', 20, null, existing, NULL);
   lineField(c, input, 'recorded', 300, null, existing, NULL);
@@ -661,9 +695,14 @@ function mediaRules(c, input, existing) {
   c.set('youtubeId', id);
 }
 
+function mediaAndSampleRules(c, input, existing) {
+  mediaRules(c, input, existing);
+  sampleField(c, input);
+}
+
 /** MediaInput -> { ok, value } | { ok: false, fields }. A new item gets src, poster null and sample false. */
 export function validateMedia(input, options) {
-  return validateEntry('media', input, options, mediaRules, (id) => [
+  return validateEntry('media', input, options, mediaAndSampleRules, (id) => [
     ['id', id], ['src', null], ['poster', null], ['sample', false],
   ]);
 }
@@ -681,8 +720,9 @@ function activityRules(c, input, existing) {
   lineField(c, input, 'time', 100, null, existing, NULL);
   lineField(c, input, 'location', 300, null, existing);
   lineField(c, input, 'description', 3000, null, existing);
-  choiceField(c, input, 'status', ACTIVITY_STATUS, MSG.activityStatus);
+  choiceField(c, input, 'status', ACTIVITY_STATUS, MSG.activityStatus, existing);
   urlField(c, input, 'link', existing, NULL);
+  sampleField(c, input);
 }
 
 /** ActivityInput -> { ok, value } | { ok: false, fields }. A new item gets image null and sample false. */
@@ -697,32 +737,30 @@ export function validateActivity(input, options) {
 const TOPIC_CHOICES = Object.freeze(Object.fromEntries(ARTICLE_TOPICS.map((t) => [t, t])));
 
 /**
- * bodyText -> `body` HTML (see articleTextToHtml). Kept as stored when the text says the same, like
- * htmlField; otherwise measured, checked for secrets as typed and as the HTML, and rebuilt.
+ * bodyText -> `body` HTML (articleTextToHtml, public/rules.js), through articleBodyCheck, the check
+ * the editor UI runs too: kept as stored when the text says the same as a stored body (like
+ * htmlField); otherwise required, measured as the text is read back (the whole, and its longest
+ * part), checked for secrets as typed and as the HTML, and rebuilt.
  */
 function articleBodyField(c, input, existing) {
   const raw = asString(own(input, 'bodyText'));
   if (raw === null) return c.fail('bodyText', MSG.type);
   const text = cleanText(raw);
   const stored = storedOf(existing, 'body');
-  const canonical = (t) => articleTextToHtml(t).replace(/\s+/g, ' ');
-  if (typeof stored === 'string' && canonical(text) === canonical(cleanText(articleHtmlToText(stored).text))) {
-    return c.set('body', stored);
-  }
-  if (!text) return c.fail('bodyText', MSG.body);
-  if (text.length > LIMITS.textTotal) return c.fail('bodyText', MSG.tooLong(LIMITS.textTotal));
-  const html = articleTextToHtml(text);
-  if (text.split(/\n\s*\n/).some((block) => block.length > LIMITS.paragraph)) {
-    return c.fail('bodyText', MSG.paragraph(LIMITS.paragraph));
-  }
-  const secret = secretProblem(text) || secretProblem(html);
-  if (secret) return c.fail('bodyText', secret);
-  c.set('body', html);
+  const read = typeof stored === 'string' ? articleHtmlToText(stored) : null;
+  const storedText = read ? articleStoredText(read.text, read.hasMarkup) : null;
+  const result = articleBodyCheck(text, storedText, { max: LIMITS.textTotal, partMax: LIMITS.paragraph });
+  if (result.code === 'keep') return c.set('body', stored);
+  if (result.code === 'required') return c.fail('bodyText', MSG.body);
+  if (result.code === 'tooLong') return c.fail('bodyText', MSG.tooLong(LIMITS.textTotal));
+  if (result.code === 'part') return c.fail('bodyText', MSG.paragraph(LIMITS.paragraph));
+  if (result.code === 'secret') return c.fail('bodyText', result.message);
+  c.set('body', articleTextToHtml(text));
 }
 
 function articleRules(c, input, existing) {
   lineField(c, input, 'title', 300, MSG.articleTitle, existing);
-  choiceField(c, input, 'topic', TOPIC_CHOICES, MSG.topic);
+  choiceField(c, input, 'topic', TOPIC_CHOICES, MSG.topic, existing);
   textList(c, input, 'tags', 20, 60, existing);
   lineField(c, input, 'author', 150, null, existing);
   lineField(c, input, 'teacher', 150, null, existing, NULL);
@@ -731,6 +769,7 @@ function articleRules(c, input, existing) {
   dateField(c, input, 'date', MSG.articleDate);
   lineField(c, input, 'excerpt', 600, MSG.excerpt, existing);
   articleBodyField(c, input, existing);
+  sampleField(c, input);
 }
 
 /** ArticleInput -> { ok, value } | { ok: false, fields }. A new article gets image null, featured and sample false. */

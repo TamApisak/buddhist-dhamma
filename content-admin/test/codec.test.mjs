@@ -131,6 +131,8 @@ test('parseContentFile rejects everything that is not the canonical shape', () =
     wrap('[{"id": "x"} // comment\n]'),
     wrap('[{"id": `x`}]'),
     wrap('[{"n": NaN}]'),
+    wrap('[{"n": 1e999}]'), // JSON, but too large for JavaScript: read as Infinity, which no save could write back
+    wrap('[{"a": {"b": [-1e400]}}]'),
     wrap('[{"n": 0x10}]'),
     wrap('{}'), // not an array
     wrap('"x"'),

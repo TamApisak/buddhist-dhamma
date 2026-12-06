@@ -3,11 +3,12 @@
 // converter keeps the data exactly.
 //
 // The deploy workflow runs these tests before the admin is deployed, so the tests of the real
-// files check only what every save keeps true (the file parses, is canonical, compiles, has valid
-// unique ids). Content that editors or hand edits may legitimately change (an empty list, a source
-// without a link, an unusual header) must never block a deploy of the admin's code; check reports
-// such entries as warnings instead. The validator round trips run on test/fixtures/, frozen copies
-// of the content files of 30 Nov 2026.
+// files check only what the site and the admin need to read them (the codec parses the file, a
+// browser running it sees the same data, it compiles). Anything a hand edit may leave behind that
+// the admin can still read (another layout, an unusual header, an empty list, a source without a
+// link, an invalid or repeated id) must never block a deploy of the admin's code: check reports it
+// as a WARN instead, and "content-format.mjs check passes" runs check. The validator round trips
+// run on test/fixtures/, frozen copies of the content files of 30 Nov 2026.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -17,13 +18,14 @@ import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { KINDS, parseContentFile, serializeContentFile } from '../src/codec.js';
 import { paragraphsToText } from '../src/text.js';
-import { validateAcademic, validateId, validateTeacher } from '../src/validate.js';
+import { validateAcademic, validateTeacher } from '../src/validate.js';
 import {
   ADMIN_LINES,
   buildHeader,
   checkText,
   convertText,
   evaluateContentScript,
+  idProblems,
   sameData,
 } from '../tools/content-format.mjs';
 
@@ -32,26 +34,15 @@ const TOOL = fileURLToPath(new URL('../tools/content-format.mjs', import.meta.ur
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
 
 describe('the real content files', () => {
-  for (const [kind, { path: rel, global }] of Object.entries(KINDS)) {
-    test(`${rel} parses and re-serializes byte-identically`, () => {
-      const text = read(rel);
-      const { header, items } = parseContentFile(text, global);
+  for (const { path: rel, global } of Object.values(KINDS)) {
+    test(`${rel} parses`, () => {
+      const { items } = parseContentFile(read(rel), global);
       assert.ok(Array.isArray(items)); // an empty list is valid: the site then shows its empty state
-      assert.equal(serializeContentFile(header, global, items), text);
-      assert.ok(header.includes(ADMIN_LINES[0]), 'the header says the file is edited through the content admin');
-      assert.equal(header.split(ADMIN_LINES[0]).length, 2, 'once');
     });
 
     test(`${rel}: a browser running the file sees exactly the parsed data`, () => {
       const text = read(rel);
       assert.ok(sameData(evaluateContentScript(text, global, rel), parseContentFile(text, global).items));
-    });
-
-    test(`${rel}: ids are valid and unique`, () => {
-      const { items } = parseContentFile(read(rel), global);
-      const ids = items.map((item) => item.id);
-      for (const id of ids) assert.equal(validateId(id, kind), true, id);
-      assert.equal(new Set(ids).size, ids.length);
     });
 
     test(`${rel} passes node --check`, () => {
@@ -63,8 +54,7 @@ describe('the real content files', () => {
   test('content-format.mjs check passes', () => {
     const run = spawnSync(process.execPath, [TOOL, 'check'], { encoding: 'utf8' });
     assert.equal(run.status, 0, run.stdout + run.stderr);
-    assert.match(run.stdout, /OK {4}content\/teachers\.js/);
-    assert.match(run.stdout, /OK {4}content\/academic\.js/);
+    for (const { path: rel } of Object.values(KINDS)) assert.match(run.stdout, new RegExp(`OK {4}${rel.replace('.', '\\.')} `));
   });
 
 });
@@ -172,7 +162,11 @@ describe('content-format convert', () => {
   test('a valid but non-canonical file is reformatted without changing its data', () => {
     const canonical = convertText(LEGACY_TEACHERS, 'TEACHERS').output;
     const compact = canonical.replace(/\nwindow\.TEACHERS = [\s\S]*$/, '\nwindow.TEACHERS = ' + JSON.stringify(parseContentFile(canonical, 'TEACHERS').items) + ';\n');
-    assert.equal(checkText(compact, 'TEACHERS').ok, false);
+    // The site and the admin read it as it is, so check only warns (at the line of the list).
+    const checked = checkText(compact, 'TEACHERS');
+    assert.equal(checked.ok, true);
+    const listLine = compact.split('\n').findIndex((line) => line.startsWith('window.TEACHERS')) + 1;
+    assert.match(checked.warning, new RegExp(`layout differs from the canonical form at line ${listLine};`));
     const { output, kind } = convertText(compact, 'TEACHERS');
     assert.equal(kind, 'reformatted');
     assert.equal(output, canonical);
@@ -196,13 +190,28 @@ describe('content-format convert', () => {
     for (const text of bad) assert.throws(() => convertText(text, 'TEACHERS'), Error, text);
   });
 
-  test('checkText reports the format problem', () => {
+  test('checkText: only a file the codec cannot parse fails; another layout is a warning', () => {
     const canonical = convertText(LEGACY_TEACHERS, 'TEACHERS').output;
-    assert.deepEqual(checkText(canonical, 'TEACHERS'), { ok: true, count: 3 });
-    assert.equal(checkText(canonical + '\n', 'TEACHERS').ok, false);
+    const ok = checkText(canonical, 'TEACHERS');
+    assert.deepEqual({ ok: ok.ok, count: ok.count, warning: ok.warning }, { ok: true, count: 3, warning: undefined });
+    assert.ok(sameData(ok.items, parseContentFile(canonical, 'TEACHERS').items));
+    // A blank line at the end: the line after the last one.
+    const lines = canonical.split('\n').length - 1;
+    assert.match(checkText(canonical + '\n', 'TEACHERS').warning, new RegExp(`at line ${lines + 1};`));
+    // No newline at the end: the last line.
+    assert.match(checkText(canonical.slice(0, -1), 'TEACHERS').warning, new RegExp(`at line ${lines};`));
     const legacy = checkText(LEGACY_TEACHERS, 'TEACHERS');
     assert.equal(legacy.ok, false);
     assert.match(legacy.problem, /not valid JSON/);
+  });
+
+  test('idProblems: ids the admin cannot save or delete', () => {
+    assert.deepEqual(idProblems('teachers', [{ id: 'luangpu-a' }, { id: 'luangpu-b' }]), []);
+    const problems = idProblems('teachers', [{ id: 'luangpu-a' }, { id: 'Luangpu A' }, { id: 'luangpu-a' }, { name: 'ไม่มีรหัส' }]);
+    assert.deepEqual(problems.map((p) => p.id), ['Luangpu A', 'luangpu-a', 'รายการที่ 4']);
+    assert.match(problems[0].problem, /not valid/);
+    assert.match(problems[1].problem, /more than once/);
+    assert.match(problems[2].problem, /not valid/);
   });
 
   test('buildHeader is idempotent and handles other header shapes', () => {
@@ -255,6 +264,12 @@ describe('content-format convert', () => {
       const check = spawnSync(process.execPath, [TOOL, 'check', '--root', root], { encoding: 'utf8' });
       assert.equal(check.status, 1);
       assert.match(check.stdout, /FAIL {2}content\/academic\.js/);
+
+      // A number too large for JavaScript is valid JSON, but the admin could not save the file back.
+      writeFileSync(path.join(root, 'content/academic.js'), academic.replace('"volume": 9', '"volume": 9e999'));
+      const huge = spawnSync(process.execPath, [TOOL, 'check', '--root', root], { encoding: 'utf8' });
+      assert.equal(huge.status, 1, huge.stdout + huge.stderr);
+      assert.match(huge.stdout, /FAIL {2}content\/academic\.js/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -286,6 +301,24 @@ describe('content-format convert', () => {
       run = check();
       assert.equal(run.status, 0, run.stdout + run.stderr);
       assert.match(run.stdout, /WARN {2}content\/academic\.js: jmcr-1-1-1: \{"url":"กรุณาใส่ลิงก์เต็มที่ขึ้นต้นด้วย https:\/\/"\}/);
+
+      // Another layout (a hand edit) and a repeated id: warnings, and the site still deploys.
+      const pending = { id: 'luangpu-c', name: 'ค', featured: false, status: 'pending', image: null };
+      const compact = serializeContentFile(header, 'TEACHERS', [pending, pending]).replace(/\nwindow\.TEACHERS = [\s\S]*$/,
+        `\nwindow.TEACHERS = ${JSON.stringify([pending, pending])};\n`);
+      writeFileSync(path.join(root, 'content/teachers.js'), compact);
+      run = check();
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+      assert.match(run.stdout, /OK {4}content\/teachers\.js \(2 รายการ\)/);
+      assert.match(run.stdout, /WARN {2}content\/teachers\.js: the data is valid, but the layout differs/);
+      assert.match(run.stdout, /WARN {2}content\/teachers\.js: luangpu-c: the id appears more than once/);
+      assert.match(run.stdout, /WARN ไม่ทำให้การนำเว็บขึ้นหยุด/);
+
+      // A header rewritten by hand without the lines about the admin.
+      writeFileSync(path.join(root, 'content/teachers.js'), serializeContentFile('/* หัวที่แก้ด้วยมือ */', 'TEACHERS', [pending]));
+      run = check();
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+      assert.match(run.stdout, /WARN {2}content\/teachers\.js: the header no longer says/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

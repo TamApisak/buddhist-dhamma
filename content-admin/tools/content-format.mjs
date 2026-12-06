@@ -4,12 +4,15 @@
  * content/teachers.js, academic.js, journals.js, media.js, activities.js, articles.js, teachings.js.
  *
  *   node content-admin/tools/content-format.mjs check
- *       Parses both files with the codec (src/codec.js) and checks that they are in the canonical
- *       form. Exits 1 on a problem. The tests run it too, and so does the deploy workflow.
- *       It also runs every entry through the admin's validator as an unchanged save would, and
- *       prints a WARN line for an entry the admin could not save as it is (with the fields to
- *       fix) or would rewrite on its next save. Warnings never change the exit code: such content
- *       is still valid for the site, and must not block a deploy of the admin.
+ *       Parses every file with the codec (src/codec.js). Exits 1 (FAIL) only when a file cannot
+ *       be read or parsed: the admin then cannot work with it at all. Both deploy workflows run
+ *       it, so a FAIL stops the site deploy until the file is fixed.
+ *       Everything else is a WARN line, which never changes the exit code (such content is still
+ *       valid for the site, and must not block a deploy): a file laid out differently from the
+ *       canonical form (the admin rewrites it on its next save of that kind), an id that is not
+ *       valid or appears twice (the admin cannot save or delete that entry), and an entry the
+ *       admin could not save as it is (with the fields to fix) or would rewrite on its next save,
+ *       found by running every entry through the admin's validator as an unchanged save would.
  *   node content-admin/tools/content-format.mjs convert [--dry-run]
  *       Rewrites both files in the canonical form. The one-time conversion of the hand-written
  *       JavaScript files: evaluates each file in a node:vm context that has only `window = {}`,
@@ -30,7 +33,8 @@ import vm from 'node:vm';
 import { FormatError, KINDS, parseContentFile, serializeContentFile } from '../src/codec.js';
 import { articleHtmlToText, paragraphsToText } from '../src/text.js';
 import {
-  validateAcademic, validateActivity, validateArticle, validateJournal, validateMedia, validateTeacher, validateTeaching,
+  validateAcademic, validateActivity, validateArticle, validateId, validateJournal, validateMedia, validateTeacher,
+  validateTeaching,
 } from '../src/validate.js';
 
 /** The admin's validator for each content file, by its global name. */
@@ -52,9 +56,11 @@ export const ADMIN_LINES = Object.freeze([
   'หากจำเป็นต้องแก้ด้วยมือ ข้อมูลหลังเครื่องหมาย = ต้องเป็น JSON ที่ถูกต้องเท่านั้น คือ',
   '  - ชื่อช่องอยู่ในเครื่องหมายคำพูดคู่ เช่น "name"',
   '  - ข้อความใช้เครื่องหมายคำพูดคู่ ("...") เท่านั้น',
+  '  - เครื่องหมาย " ในข้อความเขียนเป็น \\" และการขึ้นบรรทัดใหม่ในข้อความเขียนเป็น \\n',
   '  - ไม่มีจุลภาค (,) ปิดท้ายก่อน ] หรือ }',
   '  - ไม่มีคอมเมนต์ในรายการ ให้เขียนคำอธิบายไว้ในส่วนหัวนี้',
   'ตรวจรูปแบบไฟล์หลังแก้ด้วยคำสั่ง node content-admin/tools/content-format.mjs check',
+  'ถ้าคำสั่งนี้แจ้ง FAIL เว็บไซต์จะไม่อัปเดตจนกว่าจะแก้ไฟล์ให้ถูกต้อง',
 ]);
 
 // ---------------------------------------------------------------- evaluating the legacy file
@@ -291,7 +297,23 @@ export function convertText(text, globalName, filename = `${globalName}.js`) {
   return { output, items: original, notes, kind };
 }
 
-/** Checks one file's text: { ok, count, problem }. */
+/** The first line (from 1) where two different texts differ, as an editor numbers the lines. */
+function firstDifferentLine(a, b) {
+  const lines = (s) => (s.endsWith('\n') ? s.slice(0, -1) : s).split('\n');
+  const x = lines(a);
+  const y = lines(b);
+  let i = 0;
+  while (i < x.length && i < y.length && x[i] === y[i]) i++;
+  // Same lines: they differ only in the newline at the end of the last one.
+  return Math.min(i + 1, Math.max(x.length, y.length));
+}
+
+/**
+ * Checks one file's text: { ok, count, items, header, warning } or { ok: false, problem }. Only a
+ * file the codec cannot parse is not ok. A parsed file laid out differently from the canonical form
+ * gets a warning: the site and the admin read it as it is, and the admin's next save of that kind
+ * writes it canonically.
+ */
 export function checkText(text, globalName) {
   let parsed;
   try {
@@ -300,10 +322,34 @@ export function checkText(text, globalName) {
     if (err instanceof FormatError) return { ok: false, problem: err.message };
     throw err;
   }
-  if (serializeContentFile(parsed.header, globalName, parsed.items) !== text) {
-    return { ok: false, problem: 'the file parses but is not in the canonical form (run: content-format.mjs convert)' };
+  const result = { ok: true, count: parsed.items.length, items: parsed.items, header: parsed.header };
+  const canonical = serializeContentFile(parsed.header, globalName, parsed.items);
+  if (canonical !== text) {
+    result.warning = `the data is valid, but the layout differs from the canonical form at line ${firstDifferentLine(text, canonical)}; `
+      + 'the admin rewrites the file on its next save (or run: content-format.mjs convert)';
   }
-  return { ok: true, count: parsed.items.length };
+  return result;
+}
+
+/**
+ * Ids the admin cannot work with: [{ id, problem }] for an id that is not valid for `kind`
+ * (validateId: the admin answers 400 to a save or delete of it) and for an id that appears more
+ * than once (the admin answers 409 format for it; the site shows only the first).
+ */
+export function idProblems(kind, items) {
+  const problems = [];
+  const seen = new Set();
+  items.forEach((entry, i) => {
+    const id = entry.id;
+    const label = typeof id === 'string' ? id : `รายการที่ ${i + 1}`;
+    if (!validateId(id, kind)) {
+      problems.push({ id: label, problem: 'the id is not valid (a–z, digits and hyphens); the admin cannot save or delete this entry' });
+    } else if (seen.has(id)) {
+      problems.push({ id: label, problem: 'the id appears more than once; the admin cannot save or delete it, and the site shows only the first' });
+    }
+    if (typeof id === 'string') seen.add(id);
+  });
+  return problems;
 }
 
 /** What the editor UI sends back for a stored entry when nothing is changed. */
@@ -360,7 +406,11 @@ function nodeCheck(file) {
 function runCheck(root) {
   let failed = 0;
   let warned = 0;
-  for (const { path: rel, global } of Object.values(KINDS)) {
+  const warn = (rel, text) => {
+    warned++;
+    console.log(`WARN  ${rel}: ${text}`);
+  };
+  for (const [kind, { path: rel, global }] of Object.entries(KINDS)) {
     let text;
     try {
       text = readFileSync(path.join(root, rel), 'utf8');
@@ -370,21 +420,27 @@ function runCheck(root) {
       continue;
     }
     const result = checkText(text, global);
-    if (result.ok) {
-      console.log(`OK    ${rel} (${result.count} รายการ)`);
-      for (const { id, problem } of saveProblems(global, parseContentFile(text, global).items)) {
-        warned++;
-        console.log(`WARN  ${rel}: ${id}: ${problem}`);
-      }
-    } else {
+    if (!result.ok) {
       failed++;
       console.log(`FAIL  ${rel}: ${result.problem}`);
+      continue;
     }
+    console.log(`OK    ${rel} (${result.count} รายการ)`);
+    if (result.warning) warn(rel, result.warning);
+    if (!result.header.includes(ADMIN_LINES[0])) {
+      warn(rel, 'the header no longer says that the file is edited through the content admin (ADMIN_LINES in content-format.mjs)');
+    }
+    for (const { id, problem } of idProblems(kind, result.items)) warn(rel, `${id}: ${problem}`);
+    for (const { id, problem } of saveProblems(global, result.items)) warn(rel, `${id}: ${problem}`);
   }
   if (warned) {
-    console.log('รายการที่มี WARN ยังแสดงบนเว็บไซต์ได้ตามปกติ แต่ระบบผู้ดูแลเนื้อหาจะบันทึกรายการนั้นไม่ได้จนกว่าจะแก้ช่องที่ระบุ หรือจะเขียนรายการนั้นใหม่เมื่อบันทึกครั้งถัดไป / warnings only');
+    console.log('WARN ไม่ทำให้การนำเว็บขึ้นหยุด และเนื้อหายังแสดงบนเว็บไซต์ได้ตามปกติ แต่ควรแก้: รายการที่มี WARN ระบบผู้ดูแลเนื้อหาอาจบันทึกหรือลบไม่ได้จนกว่าจะแก้ช่องที่ระบุ / warnings only');
   }
-  if (failed) console.log('ไฟล์เนื้อหาผิดรูปแบบ ระบบผู้ดูแลเนื้อหาจะบันทึกไฟล์นี้ไม่ได้จนกว่าจะแก้ / fix the file(s) above');
+  if (failed) {
+    console.log('FAIL: ระบบผู้ดูแลเนื้อหาอ่านไฟล์ที่แจ้ง FAIL ไม่ได้ และเว็บไซต์จะไม่อัปเดตจนกว่าจะแก้ไฟล์ให้ถูกต้อง'
+      + ' รายการหลัง window.… = ต้องเป็น JSON ที่ถูกต้อง ถ้าไฟล์เป็น JavaScript แบบเดิม'
+      + ' รัน node content-admin/tools/content-format.mjs convert เพื่อแปลงให้ / fix the file(s) above');
+  }
   return failed ? 1 : 0;
 }
 

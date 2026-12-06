@@ -40,17 +40,17 @@ import {
   parseJsonObject,
 } from './http.js';
 import { parseImageUpload } from './image.js';
-import { cleanLine } from '../public/rules.js';
+import { cleanLine, linkedFrom } from '../public/rules.js';
 
 const DEFAULT_SITE_URL = 'https://kammathanclub.com';
 const WRITE_METHODS = new Set(['POST', 'PUT', 'DELETE']);
 // A 512,000-byte photo is 682,668 characters of base64; with the rest of its JSON body it stays
-// far below 1,000,000. Every teacher field at its maximum, in Thai (3 bytes a character in
-// UTF-8), is about 281 KB of JSON with plain links. The largest valid save, with all 30 source
-// links 2,000 characters of Thai, is 400,872 bytes (a new entry with a 60-character id and Thai
-// host names; 400,114 bytes for an update of links on example.org): the limit leaves room above.
+// far below 1,000,000. A save is largest when every field is at its maximum in Thai (3 bytes a
+// character in UTF-8) and every link is 2,000 characters of Thai: about 401 KB for a teacher
+// (30 source links) and 452 KB for a journal (60 related and other links), the largest kind.
+// test/kinds.test.mjs builds such a save for every kind and checks that it fits with room to spare.
 export const PHOTO_BODY_LIMIT = 1000000;
-export const WRITE_BODY_LIMIT = 450000;
+export const WRITE_BODY_LIMIT = 600000;
 const RATE_LIMIT = 60;
 const RATE_WINDOW_MS = 60 * 60 * 1000;
 const HISTORY_DEFAULT = 50;
@@ -66,8 +66,9 @@ const PHOTO_DIR = 'assets/images/teachers/';
 const PHOTO_FILE = /^assets\/images\/teachers\/(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)*[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const RIGHTS_NOTE_MAX = 300;
 
-// The fields a client may send (TeacherInput, AcademicInput). Everything else in
-// the body is ignored, so `image`, `featured` and unknown keys stay server-owned.
+// The fields a client may send (TeacherInput, AcademicInput, …). Everything else in the body is
+// ignored, so `image`, `featured`, `src` and unknown keys stay server-owned. `sample` is an input
+// so the club can mark a demo entry as its own; a new entry never is one (CREATE_FIXED).
 const INPUT_KEYS = {
   teachers: ['name', 'fullName', 'role', 'born', 'bornPlace', 'ordained', 'died', 'age', 'temple',
     'summary', 'status', 'bioText', 'teachingText', 'works', 'disciples', 'sources'],
@@ -75,9 +76,9 @@ const INPUT_KEYS = {
     'pages', 'published', 'issn', 'keywords', 'summary', 'url', 'pdf', 'rights'],
   journals: ['name', 'nameEn', 'office', 'issn', 'frequency', 'field', 'tci', 'language', 'scope',
     'related', 'links', 'url', 'currentUrl', 'archiveUrl', 'checked'],
-  media: ['type', 'title', 'speaker', 'duration', 'recorded', 'source', 'description', 'youtubeId'],
-  activities: ['title', 'date', 'endDate', 'time', 'location', 'description', 'status', 'link'],
-  articles: ['title', 'topic', 'tags', 'author', 'teacher', 'source', 'sources', 'date', 'excerpt', 'bodyText'],
+  media: ['type', 'title', 'speaker', 'duration', 'recorded', 'source', 'description', 'youtubeId', 'sample'],
+  activities: ['title', 'date', 'endDate', 'time', 'location', 'description', 'status', 'link', 'sample'],
+  articles: ['title', 'topic', 'tags', 'author', 'teacher', 'source', 'sources', 'date', 'excerpt', 'bodyText', 'sample'],
   teachings: ['pali', 'thai', 'source', 'topic'],
 };
 
@@ -89,12 +90,12 @@ const INPUT_STORED_KEYS = {
   journals: new Set(INPUT_KEYS.journals),
   media: new Set(INPUT_KEYS.media),
   activities: new Set(INPUT_KEYS.activities),
-  articles: new Set(['title', 'topic', 'tags', 'author', 'teacher', 'source', 'sources', 'date', 'excerpt', 'body']),
+  articles: new Set(['title', 'topic', 'tags', 'author', 'teacher', 'source', 'sources', 'date', 'excerpt', 'body', 'sample']),
   teachings: new Set(INPUT_KEYS.teachings),
 };
 
-// What a new entry gets for the stored keys that are not inputs (photos and sample flags stay
-// server-owned; the site's own defaults).
+// What a new entry gets for the stored keys that are not inputs (photos), and `sample` false: a
+// new entry is the club's own content, never demo content. The site's own defaults.
 const CREATE_FIXED = {
   teachers: { featured: false, image: null },
   media: { src: null, poster: null, sample: false },
@@ -102,9 +103,10 @@ const CREATE_FIXED = {
   articles: { image: null, featured: false, sample: false },
 };
 
-// Where a new entry goes in its file. The site lists academic articles, media, activities,
-// articles and the home page's teachings in file order (the home page shows the first three
-// teachings), so a new one goes first; teachers and journals go last.
+// Where a new entry goes in its file, and so in the admin's list. The site lists academic articles,
+// media and the home page's teachings in file order (the home page shows the first three
+// teachings), so a new one goes first. It sorts articles and activities by date itself; a new one
+// goes first in the file all the same, so the admin lists it on top. Teachers and journals go last.
 const NEW_FIRST = new Set(['academic', 'media', 'activities', 'articles', 'teachings']);
 
 const VALIDATORS = {
@@ -618,6 +620,8 @@ export function createApp({ env = {}, fetchImpl, now = () => Date.now(), verifie
   async function handleDelete({ kind, id, email, body }) {
     checkId(kind, id);
     if (!isHash(body.baseHash)) throw invalid({ baseHash: FIELD_MESSAGES.baseHash });
+    // A fixed page of the site links to this entry (LINKED_ENTRIES in public/rules.js).
+    if (linkedFrom(kind, id)) throw new ApiError('linked');
     const outcome = await commit(kind, 'delete', id, async ({ readAt, existsAt }) => {
       const { header, items } = await readEntriesAt(readAt, kind);
       const { index, existing } = await locate(items, id, { isCreate: false, baseHash: body.baseHash });

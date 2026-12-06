@@ -76,6 +76,30 @@ test('hasSecret: every pattern of the board secret scan', () => {
   assert.equal(hasSecret(piece('https://x.example/?next=', encodeURIComponent(piece('gh', 'p_', 'Ab1Cd2Ef3'.repeat(4))))), true);
 });
 
+test('hasSecret: the signed-JWT pattern takes linear time, and still finds a token after "-"', () => {
+  const jwt = piece('ey', 'J', 'hbGciOiJSUzI1NiJ9', '.', 'ey', 'J', 'zdWIiOiIxMjM0In0', '.', 'Sig_-'.repeat(5));
+  assert.equal(findSecret(`a-${jwt}`), jwt.slice(0, 16) + '…');
+  assert.equal(findSecret(`${piece('ey', 'J')}-${jwt}`), `${piece('ey', 'J')}-${jwt}`.slice(0, 16) + '…');
+  assert.equal(findSecret(`${piece('ey', 'J', 'short')}.${jwt}`), jwt.slice(0, 16) + '…', 'a run too short, then a token');
+  assert.equal(findSecret(`${piece('ey', 'J', 'zdWIiOiIxMjM0In0')}.Sig ${jwt}`), jwt.slice(0, 16) + '…', 'a near miss, then a token');
+  // A run is tried only where the pattern can start (after a word boundary): one that starts inside
+  // a word would take in the token's own "eyJ" and skip it.
+  for (const word of [piece('k', 'ey', 'J'), piece('hon', 'ey', 'J', 'ar')]) {
+    assert.equal(findSecret(`${word}-${jwt}`), jwt.slice(0, 16) + '…', word);
+  }
+  // Every call scans from the start, also after one that found a token. Its form after a line
+  // break is the one place the scan as typed is needed: the JSON form there has "\n" before "eyJ".
+  assert.equal(findSecret(`${'ก'.repeat(300)} ${jwt}`), jwt.slice(0, 16) + '…');
+  assert.equal(findSecret(`บทความ\n${jwt}\nจบ`), jwt.slice(0, 16) + '…', 'a second call');
+  // Every "eyJ" after "-" can start a match; tried from each one, this run took about 6 s. The CPU
+  // time this process used, not the time on the clock, which other work on the machine stretches.
+  const run = piece('ey', 'J', '-').repeat(25000);
+  const started = process.cpuUsage();
+  assert.equal(findSecret(run), null);
+  const used = process.cpuUsage(started);
+  assert.ok((used.user + used.system) / 1000 < 200, `${(used.user + used.system) / 1000} ms`);
+});
+
 test('hasSecret: credential parameters in links, in any case, also inside text', () => {
   const names = ['key', 'KEY', 'api_key', 'apiKey', 'api-key', 'x-api-key', 'token', 'access_token', 'refresh_token',
     'auth', 'Signature', 'X-Amz-Signature', 'X-Goog-Signature', 'X-Amz-Credential', 'X-Amz-Security-Token',
@@ -274,6 +298,16 @@ test('reservedIdProblem: element ids of academic.html', () => {
   assert.equal(reservedIdProblem('main', '__proto__'), null);
 });
 
+test('reservedIdProblem: element ids of journals.html, the club journal\'s parts among them', () => {
+  const reserved = ['main', 'site-header', 'site-footer', 'site-nav', 'site-toast', 'journal-list', 'journal-0-title',
+    'journal-12-title', 'latest', 'all-issues', 'academic-journals', 'cj-hero', 'cj-year-2', 'cj-x'];
+  for (const id of reserved) assert.equal(reservedIdProblem(id, 'journals'), RULE_MESSAGES.idReserved, id);
+  const free = ['jmcr', 'jgsr', 'latest-1', 'all-issue', 'cjx', 'x-cj-y', 'journal-x-title', 'journal-1-titles', 'academic-list'];
+  for (const id of free) assert.equal(reservedIdProblem(id, 'journals'), null, id);
+  // The club journal's parts are journals.html's only.
+  for (const id of ['latest', 'cj-x', 'journal-list']) assert.equal(reservedIdProblem(id, 'academic'), null, id);
+});
+
 test('the editor UI and the Worker use this one module', () => {
   const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
   const ui = read('../public/app.js');
@@ -282,16 +316,24 @@ test('the editor UI and the Worker use this one module', () => {
   const html = read('../src/text.js');
   const app = read('../src/app.js');
   assert.ok(ui.includes("from './rules.js'"), 'public/app.js imports ./rules.js');
-  assert.ok(diff.includes("import { cleanLine, cleanText } from './rules.js';"), 'public/form-diff.js reads text through ./rules.js');
+  assert.ok(diff.includes("import { articleBodyKey, cleanLine, cleanText } from './rules.js';"), 'public/form-diff.js reads text through ./rules.js');
   assert.ok(server.includes("from '../public/rules.js'"), 'src/validate.js imports ../public/rules.js');
   assert.match(server, /import \{[^}]*\bcleanLine, cleanText\b[^}]*\} from '\.\.\/public\/rules\.js';/, 'the Worker normalizes with them');
-  assert.ok(html.includes("export { escapeHtml, textToParagraphs } from '../public/rules.js';"), 'src/text.js re-exports the HTML generation');
-  assert.ok(app.includes("import { cleanLine } from '../public/rules.js';"), 'src/app.js imports cleanLine');
+  assert.ok(html.includes("export { articleTextToHtml, escapeHtml, textToParagraphs } from '../public/rules.js';"), 'src/text.js re-exports the HTML generation');
+  assert.ok(app.includes("import { cleanLine, linkedFrom } from '../public/rules.js';"), 'src/app.js imports cleanLine and linkedFrom');
   assert.match(app, /function cleanNote\(value\) \{[^}]*const note = cleanLine\(value\);/, 'the photo note is a single-line field');
   // A changed bio or teaching is checked by the same function on both sides (as typed and as HTML).
   assert.match(ui, /case 'paragraphs': \{[\s\S]*?paragraphsSecretProblem\(text\)[\s\S]*?break;/, 'the UI checks bio HTML');
   assert.match(server, /const secret = paragraphsSecretProblem\(text\);/, 'the Worker checks bio HTML');
-  const shared = /(?:function|const) (?:urlProblem|cleanLine|cleanText|escapeHtml|textToParagraphs|paragraphsSecretProblem)\b/;
+  // So is an article body: both sides take the same steps with one function (articleBodyCheck), and
+  // the UI's counter measures as the Worker does.
+  assert.match(ui, /case 'article': \{[^}]*const result = articleBodyCheck\(cleanText\(value\), storedText, \{ max: spec\.max, partMax: spec\.paraMax \}\);[\s\S]*?break;/, 'the UI checks article bodies');
+  assert.match(server, /const result = articleBodyCheck\(text, storedText, \{ max: LIMITS\.textTotal, partMax: LIMITS\.paragraph \}\);/, 'the Worker checks article bodies');
+  // Both read the stored body the same way: a body that holds something but no text is kept.
+  assert.match(ui, /case 'article': \{[^}]*const storedText = this\.item \? articleStoredText\(stored\(key\), this\.item\[spec\.markupKey\] === true\) : null;/, 'the UI reads the stored body');
+  assert.match(server, /const read = typeof stored === 'string' \? articleHtmlToText\(stored\) : null;\s*const storedText = read \? articleStoredText\(read\.text, read\.hasMarkup\) : null;/, 'the Worker reads the stored body');
+  assert.match(ui, /function updateCounter\([^)]*\) \{[^}]*articleTextLength\(cleanText\(value\)\)/, 'the counter measures an article body as the Worker does');
+  const shared = /(?:function|const) (?:urlProblem|cleanLine|cleanText|escapeHtml|textToParagraphs|paragraphsSecretProblem|articleTextToHtml|articleBodyKey|articleLongestPart|articleSecretProblem|articleBodyCheck|articleStoredText|articleCanonicalText|articleTextLength|articleBlocks|inlineHtml)\b/;
   for (const [name, source] of [['public/app.js', ui], ['public/form-diff.js', diff], ['src/validate.js', server], ['src/text.js', html], ['src/app.js', app]]) {
     assert.ok(!shared.test(source), `${name}: no second copy of a shared rule`);
   }
@@ -299,4 +341,34 @@ test('the editor UI and the Worker use this one module', () => {
   for (const name of ['app.js', 'form-diff.js', 'rules.js']) {
     assert.ok(!/\(\?<[=!]/.test(read(`../public/${name}`)), `public/${name}: no lookbehind`);
   }
+});
+
+test('a radio offers a stored value that is no option exactly where the Worker keeps one (keepStored, choiceField)', () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const ui = read('../public/app.js');
+  const server = read('../src/validate.js');
+  const block = (source, start) => {
+    const at = source.indexOf(start);
+    assert.ok(at >= 0, start);
+    return source.slice(at, source.indexOf('\n}', at));
+  };
+  const kinds = [['TEACHER', 'teacher'], ['ACADEMIC', 'academic'], ['JOURNAL', 'journal'], ['MEDIA', 'media'],
+    ['ACTIVITY', 'activity'], ['ARTICLE', 'article'], ['TEACHING', 'teaching']];
+  for (const [fields, rules] of kinds) {
+    const radios = block(ui, `const ${fields}_FIELDS = {`);
+    const kept = [...radios.matchAll(/\n {2}(\w+): \{\n {4}type: 'radio',[^\n]*\bkeepStored: true/g)].map((m) => m[1]);
+    const choices = [...block(server, `function ${rules}Rules(`).matchAll(/choiceField\(c, input, '(\w+)'/g)].map((m) => m[1]);
+    assert.deepEqual(kept.sort(), choices.sort(), fields);
+  }
+  assert.equal((ui.match(/\bkeepStored: true/g) || []).length, 3, 'media type, activity status and article topic');
+});
+
+test('every textarea height the form uses has its CSS rule', () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const ui = read('../public/app.js');
+  const css = read('../public/app.css');
+  const rows = new Set([2, ...[...ui.matchAll(/\brows: (\d+)/g)].map((m) => Number(m[1]))]);
+  assert.ok(rows.size > 4);
+  for (const n of rows) assert.match(css, new RegExp(`textarea\\.input\\.ta-${n} \\{ min-height: `), `rows: ${n}`);
+  assert.match(ui, /class: `input ta-\$\{rows\}`/, 'the class the rules match');
 });

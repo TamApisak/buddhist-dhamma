@@ -253,6 +253,11 @@ describe('validateTeacher: create', () => {
     assert.deepEqual(fields(createTeacher({ ...T, status: 'compiled', bioText: ' \n\n ' })), { bioText: 'กรุณากรอกชีวประวัติ หรือเปลี่ยนสถานะเป็น “รอประวัติ”' });
     assert.equal(ok(createTeacher({ ...T, status: 'compiled', bioText: 'ประวัติ' })).bio, '<p>ประวัติ</p>');
     assert.equal(ok(createTeacher({ ...T, status: ' compiled ', bioText: 'ประวัติ' })).status, 'compiled');
+    // A stored status that is no option is not kept, unlike a choice of media, activities and
+    // articles (choiceField): the form selects no option, and the editor must choose one.
+    const draft = { ...PENDING, status: 'draft' };
+    assert.deepEqual(fields(updateTeacher(draft, teacherInputFrom(draft))), { status: 'กรุณาเลือกสถานะ' });
+    assert.equal(ok(updateTeacher(draft, { ...teacherInputFrom(draft), status: 'pending' })).status, 'pending');
   });
 
   test('every single-line limit', () => {

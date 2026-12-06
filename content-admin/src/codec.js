@@ -139,6 +139,11 @@ export function parseContentFile(text, globalName) {
   try {
     items = JSON.parse(rest.slice(0, -1), (key, value) => {
       if (key === '__proto__') throw new FormatError('the key "__proto__" is not allowed');
+      // JSON.parse reads a number too large for JavaScript (1e999) as Infinity, which no save
+      // could write back; refuse it here, with the other format errors.
+      if (typeof value === 'number' && !Number.isFinite(value)) {
+        throw new FormatError(`the number at "${key}" is too large`);
+      }
       return value;
     });
   } catch (err) {

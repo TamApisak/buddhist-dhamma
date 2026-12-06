@@ -53,6 +53,7 @@ const EXPECTED_ERRORS = {
   gone: [409, 'รายการนี้ถูกลบไปแล้ว'],
   conflict: [409, 'มีผู้แก้ไขรายการนี้ก่อนคุณ กรุณาโหลดข้อมูลล่าสุด'],
   format: [409, 'ไฟล์เนื้อหาถูกแก้ด้วยมือในรูปแบบที่ระบบอ่านไม่ได้ กรุณาแจ้งผู้ดูแลระบบ'],
+  linked: [409, 'หน้าอื่นของเว็บไซต์มีลิงก์มาที่รายการนี้ จึงลบจากระบบนี้ไม่ได้ ถ้าต้องการลบ กรุณาแจ้งผู้ดูแลระบบ'],
   github_auth: [502, 'ระบบบันทึกไม่ได้ เพราะสิทธิ์เข้าถึง GitHub ไม่ถูกต้องหรือหมดอายุ กรุณาแจ้งผู้ดูแลระบบ'],
   github_unavailable: [502, 'GitHub ไม่ตอบสนอง กรุณาลองใหม่อีกครั้ง'],
   busy: [503, 'มีการบันทึกพร้อมกันหลายรายการ ยังไม่ได้บันทึก กรุณากดบันทึกอีกครั้ง'],
@@ -682,22 +683,22 @@ test('CSRF in local development: the expected Origin is the request\'s own', asy
   assertError(await put(h, path, {}, { base: 'http://admin.kammathanclub.com', headers: { origin: ORIGIN } }), 'invalid');
 });
 
-test('413 too_large: 450,000 bytes per write and 1,000,000 per photo, without trusting Content-Length', async () => {
+test('413 too_large: 600,000 bytes per write and 1,000,000 per photo, without trusting Content-Length', async () => {
   const h = await harness();
-  assert.equal(WRITE_BODY_LIMIT, 450000);
+  assert.equal(WRITE_BODY_LIMIT, 600000);
   assert.equal(PHOTO_BODY_LIMIT, 1000000);
-  const over = paddedJson({ baseHash: null, item: { name: 'ใหม่', status: 'pending' } }, 450001);
+  const over = paddedJson({ baseHash: null, item: { name: 'ใหม่', status: 'pending' } }, 600001);
   assertError(await send(h, 'PUT', '/api/teachers/new-teacher', { rawBody: over }), 'too_large');
   assertError(await send(h, 'PUT', '/api/teachers/new-teacher', { rawBody: over, headers: { 'content-length': '10' } }), 'too_large');
   assertError(await send(h, 'PUT', '/api/teachers/new-teacher', { rawBody: '{}', headers: { 'content-length': '5000000' } }), 'too_large');
-  assertError(await send(h, 'PUT', '/api/teachers/new-teacher', { rawBody: streamOf(500000) }), 'too_large');
+  assertError(await send(h, 'PUT', '/api/teachers/new-teacher', { rawBody: streamOf(650000) }), 'too_large');
   assertError(await send(h, 'DELETE', '/api/academic/older-article', { rawBody: over }), 'too_large');
   // The photo limit applies only to POST …/photo.
   assertError(await send(h, 'DELETE', '/api/teachers/luangpu-sao/photo', { rawBody: over }), 'too_large');
   assertError(await send(h, 'PUT', '/api/unknown-thing', { rawBody: over }), 'too_large');
 
-  // Exactly 450,000 bytes is read and saved.
-  const exact = paddedJson({ baseHash: null, item: { name: 'หลวงปู่ทดสอบ', status: 'pending' } }, 450000);
+  // Exactly 600,000 bytes is read and saved.
+  const exact = paddedJson({ baseHash: null, item: { name: 'หลวงปู่ทดสอบ', status: 'pending' } }, 600000);
   const created = await send(h, 'PUT', '/api/teachers/luangpu-thotsop', { rawBody: exact });
   assert.equal(created.status, 200, JSON.stringify(created.data));
 
@@ -707,7 +708,7 @@ test('413 too_large: 450,000 bytes per write and 1,000,000 per photo, without tr
   // 1,000,000 bytes is read; this one then fails validation.
   const read = await send(h, 'POST', '/api/teachers/luangpu-mun/photo', { rawBody: paddedJson(photo, 1000000) });
   assertError(read, 'invalid');
-  // A photo body over 450,000 bytes but within 1,000,000 is fine for the body limit.
+  // A photo body over 600,000 bytes but within 1,000,000 is fine for the body limit.
   const mun = await find(h, 'teachers', 'luangpu-mun');
   const bigPhoto = await post(h, '/api/teachers/luangpu-mun/photo', { baseHash: mun.hash, imageBase64: b64(jpeg(400000)), rightsConfirmed: true });
   assert.equal(bigPhoto.status, 200, JSON.stringify(bigPhoto.data));

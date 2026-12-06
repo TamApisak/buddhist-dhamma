@@ -1,15 +1,16 @@
 /*
  * Comparing form values in the editor UI (public/app.js, DESIGN.md §13): which fields the editor
- * changed, what the "ช่องที่คุณแก้ไว้" box shows after "โหลดข้อมูลล่าสุด", and which bio text
- * the server keeps as it is stored (sameParagraphs). Every text is read through the server's own
- * normalization (cleanLine and cleanText from rules.js, which src/validate.js imports too), so
- * the UI compares the same text as the server. Plain functions with no DOM, so
- * test/form-diff.test.mjs runs them in Node.
+ * changed, what the "ช่องที่คุณแก้ไว้" box shows after "โหลดข้อมูลล่าสุด", and which bio or
+ * article text the server keeps as it is stored (sameParagraphs, sameArticleBody). Every text is
+ * read through the server's own normalization (cleanLine and cleanText from rules.js, which
+ * src/validate.js imports too), so the UI compares the same text as the server. Plain functions
+ * with no DOM, so test/form-diff.test.mjs runs them in Node.
  *
- * A field spec is an entry of TEACHER_FIELDS / ACADEMIC_FIELDS in app.js: { type, sub?, options? }.
+ * A field spec is an entry of the field lists in app.js (TEACHER_FIELDS, ARTICLE_FIELDS, …):
+ * { type, sub?, options? }.
  */
 
-import { cleanLine, cleanText } from './rules.js';
+import { articleBodyKey, cleanLine, cleanText } from './rules.js';
 
 export const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -42,12 +43,24 @@ export function sameParagraphs(a, b) {
 }
 
 /**
- * The text two values of a field are compared by: displayText, but a bio or teaching as
- * sameParagraphs compares it, so the box after "โหลดข้อมูลล่าสุด" never lists a bio whose only
- * difference the server would not store.
+ * True when two article bodies make the same HTML, whitespace aside (articleBodyKey, rules.js):
+ * what the server counts as an unchanged body, whose stored HTML it keeps (articleBodyField in
+ * src/validate.js). Unlike a bio, a line break inside a block counts: it starts a list item or a
+ * quote line.
+ */
+export function sameArticleBody(a, b) {
+  return articleBodyKey(a) === articleBodyKey(b);
+}
+
+/**
+ * The text two values of a field are compared by: displayText, but a bio, teaching or article
+ * body as the server compares it, so the box after "โหลดข้อมูลล่าสุด" never lists a field whose
+ * only difference the server would not store, and never misses one it would.
  */
 function compareText(spec, value) {
-  return spec.type === 'paragraphs' ? paragraphsKey(value) : displayText(spec, value);
+  if (spec.type === 'paragraphs') return paragraphsKey(value);
+  if (spec.type === 'article') return articleBodyKey(value);
+  return displayText(spec, value);
 }
 
 /** The text of a field value, for the "what you typed" box and (through compareText) for comparing. */
@@ -61,9 +74,11 @@ export function displayText(spec, value) {
   }
   if (spec.type === 'radio') {
     const option = (spec.options || []).find((x) => x.value === value);
-    return option ? `${option.title} ${option.desc}` : '';
+    return option ? `${option.title} ${option.desc}` : cleanLine(value);
   }
   if (spec.type === 'paragraphs') return paragraphsOf(value).join('\n\n');
+  // An article body as typed: its line breaks are lists and quotes (cleanText keeps them).
+  if (spec.type === 'article') return cleanText(value);
   return cleanLine(value);
 }
 

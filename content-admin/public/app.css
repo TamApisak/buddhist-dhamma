@@ -541,8 +541,11 @@ body.is-writing [data-write]:not(.is-busy) { opacity: .55; cursor: not-allowed; 
 textarea.input { resize: vertical; field-sizing: content; }
 textarea.input.ta-2 { min-height: calc(3.2em + 1.1rem + 3px); }
 textarea.input.ta-3 { min-height: calc(4.8em + 1.1rem + 3px); }
+textarea.input.ta-4 { min-height: calc(6.4em + 1.1rem + 3px); }
+textarea.input.ta-5 { min-height: calc(8em + 1.1rem + 3px); }
 textarea.input.ta-6 { min-height: calc(9.6em + 1.1rem + 3px); }
 textarea.input.ta-8 { min-height: calc(12.8em + 1.1rem + 3px); }
+textarea.input.ta-14 { min-height: calc(22.4em + 1.1rem + 3px); }
 .input-short { max-width: 11rem; }
 
 .field-error {
