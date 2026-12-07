@@ -165,7 +165,7 @@ window.TEACHERS = [
     "name": "หลวงปู่แหวน สุจิณฺโณ",
     "temple": "วัดดอยแม่ปั๋ง จังหวัดเชียงใหม่",
     "status": "pending",
-    "image": null,
+    "image": "assets/images/teachers/luangpu-waen-20261207070051-d72b51.jpg",
     "summary": "ศิษย์ในองค์หลวงปู่มั่น",
     "sources": []
   },
