@@ -26,50 +26,6 @@
    ===================================================================== */
 window.JOURNALS = [
   {
-    "id": "jmcr",
-    "name": "วารสารมณีเชษฐาราม วัดจอมมณี",
-    "nameEn": "Journal of Mani Chettha Ram Wat Chommani",
-    "office": "วัดจอมมณี อำเภอเมือง จังหวัดหนองคาย",
-    "issn": "2774-0455 (ฉบับพิมพ์) · 2774-0978 (ออนไลน์)",
-    "frequency": "ปีละ 6 ฉบับ (ทุก 2 เดือน)",
-    "field": "มนุษยศาสตร์และสังคมศาสตร์",
-    "tci": "TCI กลุ่มที่ 2",
-    "language": "ไทย และอังกฤษ",
-    "scope": "รับบทความวิจัย บทความวิชาการ และบทวิจารณ์หนังสือ ด้านศาสนาและปรัชญา วัฒนธรรมและประเพณีท้องถิ่น รัฐศาสตร์ รัฐประศาสนศาสตร์ การศึกษา สังคมวิทยาและมานุษยวิทยา รวมถึงงานสหวิทยาการ เพื่อสนับสนุนการศึกษาและการวิจัยของมหาวิทยาลัยสงฆ์ คณะสงฆ์ไทย และหน่วยงานอื่น ทุกบทความผ่านการประเมินโดยผู้ทรงคุณวุฒิแบบไม่เปิดเผยชื่อทั้งผู้เขียนและผู้ประเมิน",
-    "related": [
-      {
-        "title": "แนวทางการบูรณาการกิจกรรมชมรมพุทธธรรมกรรมฐานเข้ากับการจัดการเรียนการสอนในระดับมหาวิทยาลัยฯ (ปีที่ 9 ฉบับที่ 3, 2569)",
-        "href": "academic.html#jmcr-9-3-836"
-      }
-    ],
-    "links": [
-      {
-        "label": "เกี่ยวกับวารสาร",
-        "url": "https://so07.tci-thaijo.org/index.php/JMCR/about"
-      },
-      {
-        "label": "กองบรรณาธิการ",
-        "url": "https://so07.tci-thaijo.org/index.php/JMCR/about/editorialTeam"
-      },
-      {
-        "label": "คำแนะนำสำหรับผู้เขียน",
-        "url": "https://so07.tci-thaijo.org/index.php/JMCR/Guide"
-      },
-      {
-        "label": "การส่งบทความ",
-        "url": "https://so07.tci-thaijo.org/index.php/JMCR/about/submissions"
-      },
-      {
-        "label": "ติดต่อวารสาร",
-        "url": "https://so07.tci-thaijo.org/index.php/JMCR/about/contact"
-      }
-    ],
-    "url": "https://so07.tci-thaijo.org/index.php/JMCR/index",
-    "currentUrl": "https://so07.tci-thaijo.org/index.php/JMCR/issue/current",
-    "archiveUrl": "https://so07.tci-thaijo.org/index.php/JMCR/issue/archive",
-    "checked": "2026-11-29"
-  },
-  {
     "id": "jgsr",
     "name": "วารสารบัณฑิตศึกษาปริทรรศน์",
     "nameEn": "Journal of Graduate Studies Review",
