@@ -147,7 +147,7 @@ window.TEACHERS = [
     "name": "หลวงปู่ขาว อนาลโย",
     "temple": "วัดถ้ำกลองเพล จังหวัดหนองบัวลำภู",
     "status": "pending",
-    "image": null,
+    "image": "assets/images/teachers/luangpu-khao-20261207065433-45c7cc.jpg",
     "summary": "ศิษย์ในองค์หลวงปู่มั่น",
     "sources": []
   },
