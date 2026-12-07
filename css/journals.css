@@ -282,6 +282,9 @@
 /* ---------- วารสารทุกฉบับ (ชั้นหนังสือ) ---------- */
 .cj-archive {
   background: linear-gradient(180deg, var(--ivory) 0%, #F1EADB 100%);
+  /* เส้นคั่นกับส่วนเกี่ยวกับวารสารด้านล่าง เป็นของชั้นหนังสือ เมื่อชั้นถูกซ่อน (js/journals.js ซ่อนเมื่อยังไม่มีฉบับในรายการ)
+     เส้นจึงหายไปด้วย ไม่ซ้อนกับเส้นใต้ส่วนหัวของหน้าเป็นเส้นหนา */
+  border-bottom: 1px solid var(--line);
 }
 .cj-section-head { max-width: 44rem; margin: 0 auto clamp(2.25rem, 5vw, 3.5rem); text-align: center; }
 .cj-section-head .ornament { margin: 0 0 .9rem; }
@@ -451,6 +454,119 @@
   font-weight: 700;
   line-height: 1.5;
   white-space: nowrap;
+}
+
+/* ---------- เกี่ยวกับวารสาร (วัตถุประสงค์ ขอบเขต กำหนดการตีพิมพ์ ค่าธรรมเนียม) ---------- */
+/* กระดาษแผ่นเดียวเหมือนหน้าต้นเล่มของวารสาร อ่านจากบนลงล่างคอลัมน์เดียว แต่ละหัวข้อคั่นด้วยเส้นบาง */
+.cj-section-head .cj-about-name { color: var(--green-800); font-family: var(--font-head); font-size: clamp(1.1rem, 1rem + .4vw, 1.25rem); font-weight: 600; line-height: 1.65; }
+.cj-about-en { display: block; margin-top: .25rem; color: var(--muted); font-family: var(--font-body); font-size: .8em; font-weight: 500; letter-spacing: .02em; }
+.cj-about-sheet {
+  --pad: clamp(1.15rem, 4.5vw, 3rem);
+  container-type: inline-size;
+  position: relative;
+  max-width: 52rem;
+  margin-inline: auto;
+  padding: clamp(1.6rem, 4vw, 2.75rem) var(--pad) clamp(1.5rem, 4vw, 2.5rem);
+  background: var(--ivory-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+.cj-about-sheet::before {
+  content: "";
+  position: absolute;
+  top: 0; left: var(--pad); right: var(--pad);
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: linear-gradient(90deg, var(--gold-500), rgba(184, 151, 90, 0));
+}
+.cj-about-part + .cj-about-part { margin-top: clamp(1.6rem, 4vw, 2.25rem); padding-top: clamp(1.6rem, 4vw, 2.25rem); border-top: 1px solid var(--line); }
+.cj-about-part h3 { margin: 0 0 .85rem; color: var(--green-900); font-size: clamp(1.2rem, 1.1rem + .45vw, 1.45rem); line-height: 1.5; }
+/* ป้ายภาษาอังกฤษในวงเล็บ: ขึ้นบรรทัดใหม่ทั้งป้ายเมื่อไม่พอ และตัดในป้ายได้เฉพาะเมื่อป้ายยาวกว่าทั้งบรรทัด (ไม่ล้นกรอบบนจอเล็กมาก) */
+.cj-about-tag { display: inline-block; max-width: 100%; color: var(--gold-700); font-family: var(--font-body); font-size: .72em; font-weight: 600; letter-spacing: .02em; }
+.cj-about-part p { margin: 0 0 1rem; color: var(--ink-2); line-height: 1.8; text-wrap: pretty; }
+.cj-about-part p:last-child { margin-bottom: 0; }
+/* ข้อ 1, 2, 3 … ในวงกลมสีทองอ่อน (role="list" ใน journals.html: Safari ยังอ่านเป็นรายการแม้ไม่มีเลขของเบราว์เซอร์)
+   วงกลมวางทับช่องว่างด้านซ้าย ข้อความในข้อจึงไหลต่อกันตามปกติ แม้มี <span> คั่นกลางข้อความ */
+.cj-about-list { display: grid; gap: .75rem; margin: 0; padding: 0; list-style: none; counter-reset: cj-about; }
+.cj-about-list > li { counter-increment: cj-about; position: relative; padding-left: 2.6rem; color: var(--ink); line-height: 1.75; text-wrap: pretty; }
+.cj-about-list > li::before {
+  content: counter(cj-about);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  border-radius: 50%;
+  background: var(--gold-100);
+  color: var(--green-800);
+  font-family: var(--font-head);
+  font-size: .88rem;
+  font-weight: 700;
+  line-height: 1;
+}
+/* ขอบเขต 11 ข้อเป็นข้อความสั้น: เมื่อแผ่นกว้างพอ แบ่งเป็นสองคอลัมน์ อ่านลงไปจนสุดคอลัมน์ซ้ายแล้วต่อคอลัมน์ขวา
+   ระยะระหว่างข้อเป็น padding บนล่างข้างละครึ่ง (margin จะหายไปที่รอยต่อคอลัมน์ แต่ padding ไม่หาย) คอลัมน์ทั้งสองจึงเริ่มตรงกัน
+   ส่วนที่เกินบนสุดและล่างสุดหักออกด้วย margin ติดลบของรายการ ระยะรอบรายการจึงเท่ากับเมื่อเป็นคอลัมน์เดียว */
+@container (min-width: 38em) {
+  .cj-about-scope { display: block; columns: 2; column-gap: 2.25rem; margin-block: -.375rem; }
+  .cj-about-scope > li { break-inside: avoid; padding-block: .375rem; }
+  .cj-about-scope > li::before { top: .375rem; }
+}
+/* ฉบับที่ 1–4 กับช่วงเดือน: บนมือถือเป็นตารางกำหนดออกทีละแถว (ฉบับที่ชิดซ้าย เดือนชิดขวา)
+   แผ่นกว้างปานกลาง (แท็บเล็ต) เป็นแถวแบบเดียวกัน 2×2 และเมื่อกว้างพอให้ "กรกฎาคม–กันยายน" อยู่บรรทัดเดียวทุกช่อง
+   (ราว 40em) เป็น 4 ช่องเรียงกัน แบบเดียวกับป้ายใต้ปกบนชั้นหนังสือด้านบน */
+.cj-about-issues { display: grid; gap: .5rem; margin: 0 0 1.1rem; padding: 0; list-style: none; }
+.cj-about-issues > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 1rem;
+  padding: .55rem .9rem .55rem 1.05rem;
+  background: var(--ivory);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  box-shadow: inset 3px 0 0 var(--gold-300);
+}
+.cj-about-no { color: var(--green-900); font-family: var(--font-head); font-size: 1.05rem; font-weight: 600; line-height: 1.6; }
+.cj-about-months { color: var(--ink-2); font-size: .95rem; line-height: 1.6; }
+/* แถวที่ยาวที่สุด ("ฉบับที่ 3" + ช่องว่าง + "กรกฎาคม–กันยายน" + ขอบในของช่อง) กว้างราว 14.3em: ถ้าช่องแคบกว่านั้น
+   ทุกช่องวางเดือนไว้ใต้ฉบับที่พร้อมกัน แถวจึงหน้าตาเหมือนกันทุกแถว (แบบเดียวกับป้ายใต้ปกบนชั้นหนังสือ)
+   และแบ่งเป็น 2×2 เมื่อแต่ละช่องกว้างพอสำหรับแถวบรรทัดเดียว (2 × 14.3em + ช่องไฟ ≈ 29.1em) */
+@container (max-width: 14.5em) { .cj-about-issues > li { flex-direction: column; align-items: flex-start; } }
+@container (min-width: 29.5em) { .cj-about-issues { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 40em) {
+  .cj-about-issues { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; }
+  .cj-about-issues > li {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .1rem;
+    padding: .75rem .5rem .8rem;
+    text-align: center;
+    box-shadow: inset 0 3px 0 var(--gold-300);
+  }
+}
+.cj-about-part .cj-about-free {
+  display: flex;
+  align-items: flex-start;
+  gap: .65rem;
+  padding: .8rem 1rem;
+  background: var(--green-50);
+  border: 1px solid var(--green-100);
+  border-radius: var(--radius-sm);
+  color: var(--green-900);
+  font-weight: 600;
+  line-height: 1.7;
+}
+.cj-about-free svg { flex: none; width: 1.45rem; height: 1.45rem; margin-top: .12rem; color: var(--green-600); }
+/* แผ่นแคบมาก (ตัวอักษรใหญ่บนมือถือจอเล็ก): ไอคอนขึ้นไปอยู่บรรทัดบน ข้อความจึงได้ความกว้างเต็มกล่อง ไม่ถูกตัดทีละคำ */
+@container (max-width: 14em) {
+  .cj-about-part .cj-about-free { flex-direction: column; gap: .3rem; padding: .7rem .85rem .75rem; }
+  .cj-about-free svg { margin-top: 0; }
 }
 
 /* ---------- วารสารวิชาการ ---------- */
