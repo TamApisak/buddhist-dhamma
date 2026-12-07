@@ -24,43 +24,4 @@
    ตรวจรูปแบบไฟล์หลังแก้ด้วยคำสั่ง node content-admin/tools/content-format.mjs check
    ถ้าคำสั่งนี้แจ้ง FAIL เว็บไซต์จะไม่อัปเดตจนกว่าจะแก้ไฟล์ให้ถูกต้อง
    ===================================================================== */
-window.JOURNALS = [
-  {
-    "id": "jgsr",
-    "name": "วารสารบัณฑิตศึกษาปริทรรศน์",
-    "nameEn": "Journal of Graduate Studies Review",
-    "office": "มหาวิทยาลัยมหาจุฬาลงกรณราชวิทยาลัย จังหวัดพระนครศรีอยุธยา",
-    "issn": "3088-1110 (ออนไลน์)",
-    "frequency": "ปีละ 3 ฉบับ (ม.ค.–เม.ย. / พ.ค.–ส.ค. / ก.ย.–ธ.ค.)",
-    "field": "พระพุทธศาสนาและปรัชญา",
-    "scope": "รับบทความวิจัย บทความวิชาการ และบทวิจารณ์หนังสือด้านพระพุทธศาสนาและปรัชญา บทความวิจัยและบทความวิชาการผ่านการประเมินโดยผู้ทรงคุณวุฒิอย่างน้อย 2 ท่าน แบบไม่เปิดเผยชื่อทั้งสองฝ่าย",
-    "related": [
-      {
-        "title": "การศึกษาปัจจัยที่ทำให้เยาวชนสนใจการปฏิบัติธรรม ของกลุ่มพุทธธรรมกรรมฐาน (ปีที่ 20 ฉบับที่ 2, 2567)",
-        "url": "https://so02.tci-thaijo.org/index.php/JGSR/article/view/264499"
-      }
-    ],
-    "links": [
-      {
-        "label": "เกี่ยวกับวารสาร",
-        "url": "https://so02.tci-thaijo.org/index.php/JGSR/about"
-      },
-      {
-        "label": "กองบรรณาธิการ",
-        "url": "https://so02.tci-thaijo.org/index.php/JGSR/about/editorialTeam"
-      },
-      {
-        "label": "การส่งบทความ",
-        "url": "https://so02.tci-thaijo.org/index.php/JGSR/about/submissions"
-      },
-      {
-        "label": "ติดต่อวารสาร",
-        "url": "https://so02.tci-thaijo.org/index.php/JGSR/about/contact"
-      }
-    ],
-    "url": "https://so02.tci-thaijo.org/index.php/JGSR/index",
-    "currentUrl": "https://so02.tci-thaijo.org/index.php/JGSR/issue/current",
-    "archiveUrl": "https://so02.tci-thaijo.org/index.php/JGSR/issue/archive",
-    "checked": "2026-11-29"
-  }
-];
+window.JOURNALS = [];
