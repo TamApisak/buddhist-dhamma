@@ -129,7 +129,7 @@ window.TEACHERS = [
     "name": "หลวงปู่ดูลย์ อตุโล",
     "temple": "วัดบูรพาราม จังหวัดสุรินทร์",
     "status": "pending",
-    "image": null,
+    "image": "assets/images/teachers/luangpu-dune-20261207065002-8f4632.jpg",
     "summary": "ศิษย์ในองค์หลวงปู่มั่น",
     "sources": []
   },
