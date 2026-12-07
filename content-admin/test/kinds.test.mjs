@@ -16,10 +16,11 @@ import { WRITE_BODY_LIMIT, createApp } from '../src/app.js';
 import { KINDS, KEY_ORDER, entryHash, parseContentFile, serializeContentFile } from '../src/codec.js';
 import { articleHtmlToText, articleTextToHtml } from '../src/text.js';
 import {
-  validateAcademic, validateActivity, validateArticle, validateJournal, validateMedia, validateTeacher, validateTeaching,
+  validateAcademic, validateActivity, validateArticle, validateClubJournal, validateJournal, validateMedia, validateTeacher,
+  validateTeaching,
 } from '../src/validate.js';
 import {
-  ARTICLE_TOPICS, LINKED_ENTRIES, RULE_MESSAGES, SITE_PAGES, URL_MAX, articleBodyCheck, articleBodyKey, articleCanonicalText,
+  ARTICLE_TOPICS, CLUB_JOURNAL_MONTHS, LINKED_ENTRIES, RULE_MESSAGES, SITE_PAGES, URL_MAX, articleBodyCheck, articleBodyKey, articleCanonicalText,
   articleLongestPart, articleSecretProblem, articleTextLength, cleanText, linkedFrom, reservedIdProblem,
   sitePathProblem, youtubeIdOf,
 } from '../public/rules.js';
@@ -839,11 +840,16 @@ test('the largest valid save of every kind fits in WRITE_BODY_LIMIT with room to
       sources: many(30, () => th(400)), date: '2026-12-05', excerpt: th(600), bodyText: fullText(), sample: 'false',
     }],
     teachings: [validateTeaching, 60, { pali: th(1000), thai: th(1000), source: th(300), topic: th(60) }],
+    // The id is made from the volume and number. The covers come on top of this: that save has
+    // PHOTO_BODY_LIMIT (test/club-journal.test.mjs).
+    'club-journal': [validateClubJournal, 'y999-n4', {
+      volume: 999, number: 4, year: 2700, months: CLUB_JOURNAL_MONTHS[3], scene: th(300), link: link(),
+    }],
   };
   assert.deepEqual(Object.keys(LARGEST).sort(), Object.keys(KINDS).sort(), 'every kind');
   const sizes = {};
   for (const [kind, [validate, idLength, input]] of Object.entries(LARGEST)) {
-    const id = 'a'.repeat(idLength);
+    const id = typeof idLength === 'string' ? idLength : 'a'.repeat(idLength);
     const result = validate(structuredClone(input), create(id));
     assert.equal(result.ok, true, `${kind}: ${JSON.stringify(result.fields)}`);
     sizes[kind] = Buffer.byteLength(JSON.stringify({ baseHash: 'f'.repeat(32), item: { id, ...input } }));

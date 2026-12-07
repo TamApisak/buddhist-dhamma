@@ -31,8 +31,9 @@
 import { KEY_ORDER, orderKeys } from './codec.js';
 import { articleHtmlToText, articleTextToHtml, paragraphsToText, textToParagraphs } from './text.js';
 import {
-  ARTICLE_TOPICS, URL_MAX, articleBodyCheck, articleStoredText, cleanLine, cleanText,
-  paragraphsSecretProblem, reservedIdProblem, secretProblem, sitePathProblem, urlProblem, youtubeIdOf,
+  ARTICLE_TOPICS, CLUB_JOURNAL_LIMITS, CLUB_JOURNAL_MONTHS, URL_MAX, articleBodyCheck, articleStoredText,
+  buddhistYearProblem, cleanLine, cleanText, clubJournalId, issueLinkProblem, paragraphsSecretProblem, reservedIdProblem,
+  secretProblem, sitePathProblem, urlProblem, youtubeIdOf,
 } from '../public/rules.js';
 
 /** Thrown by an apply() function when validation fails; the API answers 400 `invalid` with fields. */
@@ -47,7 +48,9 @@ export class ValidationError extends Error {
 }
 
 const ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const ID_MAX = Object.freeze({ teachers: 60, academic: 80, journals: 60, media: 80, activities: 80, articles: 80, teachings: 60 });
+const ID_MAX = Object.freeze({
+  teachers: 60, academic: 80, journals: 60, media: 80, activities: 80, articles: 80, teachings: 60, 'club-journal': 20,
+});
 
 /** true when `id` is a valid id for that kind (a key of KINDS in codec.js). */
 export function validateId(id, kind) {
@@ -109,6 +112,11 @@ const MSG = Object.freeze({
   pali: 'กรุณากรอกพุทธพจน์ภาษาบาลี',
   thai: 'กรุณากรอกคำแปลภาษาไทย',
   teachingSource: 'กรุณากรอกที่มา',
+  clubVolume: `กรุณาใส่ปีที่ของวารสาร เป็นตัวเลข 1–${CLUB_JOURNAL_LIMITS.volumeMax}`,
+  clubNumber: `กรุณาใส่ฉบับที่ เป็นตัวเลข 1–${CLUB_JOURNAL_LIMITS.numberMax}`,
+  clubMonths: 'กรุณาเลือกช่วงเดือนที่พิมพ์บนปก',
+  clubScene: 'กรุณาบรรยายภาพบนปก',
+  clubId: 'รหัสฉบับไม่ตรงกับปีที่และฉบับที่ กรุณาโหลดหน้าใหม่',
 });
 
 // ---------------------------------------------------------------- normalization
@@ -317,22 +325,41 @@ function htmlField(c, input, inputKey, storeKey, existing) {
 
 const THAI_DIGITS = /[\u{E50}-\u{E59}]/gu;
 
+/**
+ * A whole number as the editor typed it (Thai digits read as Arabic ones): the number, '' when
+ * the field is empty, or NaN when it is not a number.
+ */
+function readInt(raw) {
+  if (typeof raw === 'number') return raw;
+  const s = asString(raw);
+  if (s === null) return NaN;
+  const digits = cleanLine(s).replace(THAI_DIGITS, (d) => String(d.charCodeAt(0) - 0x0e50));
+  if (!digits) return '';
+  return /^[0-9]{1,6}$/.test(digits) ? Number(digits) : NaN;
+}
+
 /** volume / issue: an integer from 1 to max, or empty. Stored as a number. */
 function intField(c, input, key, max, message) {
-  const raw = own(input, key);
-  let n;
-  if (typeof raw === 'number') {
-    n = raw;
-  } else {
-    const s = asString(raw);
-    if (s === null) return c.fail(key, message);
-    const digits = cleanLine(s).replace(THAI_DIGITS, (d) => String(d.charCodeAt(0) - 0x0e50));
-    if (!digits) return c.empty(key, null);
-    if (!/^[0-9]{1,6}$/.test(digits)) return c.fail(key, message);
-    n = Number(digits);
-  }
+  const n = readInt(own(input, key));
+  if (n === '') return c.empty(key, null);
   if (!Number.isInteger(n) || n < 1 || n > max) return c.fail(key, message);
   c.set(key, n);
+}
+
+/**
+ * A required whole number. `problem(n)` is the Thai message for a number that is not allowed
+ * (NaN for an empty field or text), or null. Stored as a number; returns it, or null when refused.
+ */
+function requiredIntField(c, input, key, problem) {
+  const read = readInt(own(input, key));
+  const n = read === '' ? NaN : read;
+  const message = Number.isInteger(n) ? problem(n) : problem(NaN);
+  if (message) {
+    c.fail(key, message);
+    return null;
+  }
+  c.set(key, n);
+  return n;
 }
 
 /** A real calendar date YYYY-MM-DD from 1900-01-01 to 2100-12-31. */
@@ -791,4 +818,56 @@ function teachingRules(c, input, existing) {
 /** TeachingInput -> { ok, value } | { ok: false, fields }. */
 export function validateTeaching(input, options) {
   return validateEntry('teachings', input, options, teachingRules, (id) => [['id', id]]);
+}
+
+// ---------------------------------------------------------------- the club's own journal (วารสารชมรม)
+
+const CLUB_JOURNAL_MONTH_CHOICES = Object.freeze(Object.fromEntries(CLUB_JOURNAL_MONTHS.map((m) => [m, m])));
+const between = (min, max, message) => (n) => (Number.isInteger(n) && n >= min && n <= max ? null : message);
+
+/**
+ * `link` of an issue: an https link, or a file of this site under assets/ (issueLinkProblem; that
+ * the file is there is checked in src/app.js, at the commit's head). A link kept exactly as it is
+ * stored is not checked again (the site also reads an http:// link). A new issue stores "" for no
+ * link, as the file's other issues do; an update keeps an absent key absent.
+ */
+function issueLinkField(c, input, existing) {
+  const raw = asString(own(input, 'link'));
+  if (raw === null) return c.fail('link', MSG.type);
+  const value = cleanLine(raw);
+  if (!value) return existing ? c.empty('link', '') : c.set('link', '');
+  if (value === storedOf(existing, 'link')) return c.set('link', value);
+  const problem = issueLinkProblem(value) || secretProblem(value);
+  if (problem) return c.fail('link', problem);
+  c.set('link', value);
+}
+
+/**
+ * An issue of content/club-journal.js. A new issue's volume (ปีที่) and number (ฉบับที่) make its
+ * id, y<volume>-n<number> (clubJournalId), which names its cover files; an update keeps both as
+ * they are stored (changing them would change the id and the cover files: delete the issue and add
+ * it again instead), so they are not read then.
+ */
+function clubJournalRules(c, input, existing, createId) {
+  if (!existing) {
+    const { volumeMax, numberMax } = CLUB_JOURNAL_LIMITS;
+    const volume = requiredIntField(c, input, 'volume', between(1, volumeMax, MSG.clubVolume));
+    const number = requiredIntField(c, input, 'number', between(1, numberMax, MSG.clubNumber));
+    if (volume !== null && number !== null && clubJournalId(volume, number) !== createId) c.fail('id', MSG.clubId);
+  }
+  requiredIntField(c, input, 'year', buddhistYearProblem);
+  choiceField(c, input, 'months', CLUB_JOURNAL_MONTH_CHOICES, MSG.clubMonths, existing);
+  lineField(c, input, 'scene', 300, MSG.clubScene, existing);
+  issueLinkField(c, input, existing);
+}
+
+/**
+ * ClubJournalInput -> { ok, value } | { ok: false, fields }. The covers are not part of the entry:
+ * src/app.js checks and commits them with it (DESIGN.md §11.1).
+ */
+export function validateClubJournal(input, options) {
+  const { isCreate = false, id } = options || {};
+  const createId = isCreate ? (id !== undefined ? id : isPlainObject(input) ? own(input, 'id') : undefined) : undefined;
+  return validateEntry('club-journal', input, options, (c, data, existing) => clubJournalRules(c, data, existing, createId),
+    (entryId) => [['id', entryId]]);
 }

@@ -15,16 +15,16 @@
  *     puts it in Cf-Access-Jwt-Assertion, as Access does. Every Cf-Access-* header the browser
  *     sends is dropped first, so a page cannot choose its own identity.
  *   - GitHub: dev/fake-github.mjs, seeded from this working tree's content files (SEED_PATHS)
- *     (and any photos in assets/images/teachers/). Saves change only that
- *     in-memory copy. This server never writes a file and never calls the real GitHub: every
- *     other outbound fetch is refused.
+ *     (and any images in assets/images/teachers/ and the club journal's covers in
+ *     assets/images/journals/). Saves change only that in-memory copy. This server never writes a
+ *     file and never calls the real GitHub: every other outbound fetch is refused.
  *   - the audit log: dev/fake-audit.mjs, in memory.
  *   - Workers Static Assets (env.ASSETS): a small file server for public/ on an internal port.
  *     ASSETS.fetch() makes a real subrequest to it, so the response has immutable headers, as in
  *     Workers: code that edits them in place fails here too, not only in production.
  * EDITOR_EMAILS is editor@example.com. SITE_URL is http://localhost:8765, the site's own preview
- * (`node tools/serve.js`), so existing photos load from there; photos uploaded here exist only
- * in the fake GitHub and do not show.
+ * (`node tools/serve.js`), so existing photos and covers load from there; photos and covers saved
+ * here exist only in the fake GitHub (the editor shows a cover saved in this visit from memory).
  *
  * Ctrl+C (SIGINT) or SIGTERM stops both servers; the in-memory saves are discarded.
  */
@@ -60,9 +60,11 @@ const TEAM_DOMAIN = 'dev.cloudflareaccess.com';
 const AUDIENCE = 'dev-aud';
 const SITE_URL = 'http://localhost:8765';
 const GITHUB = { owner: 'TamApisak', repo: 'buddhist-dhamma', branch: 'main' };
-const SEED_PATHS = ['content/teachers.js', 'content/academic.js', 'content/journals.js', 'content/media.js', 'content/activities.js',
-  'content/articles.js', 'content/teachings.js'];
-const PHOTO_DIR = 'assets/images/teachers';
+const SEED_PATHS = ['content/teachers.js', 'content/academic.js', 'content/club-journal.js', 'content/journals.js',
+  'content/media.js', 'content/activities.js', 'content/articles.js', 'content/teachings.js'];
+// Images the content files name: teacher photos, and the club journal's covers (the Worker checks
+// whether a cover is already stored, and deletes an issue's covers with it).
+const IMAGE_DIRS = ['assets/images/teachers', 'assets/images/journals'];
 
 // Headers that belong to one HTTP connection, not to the request itself.
 const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'te', 'trailer', 'upgrade']);
@@ -93,16 +95,17 @@ function parsePort(value, fallback) {
 
 // ---- fakes for everything outside the Worker -----------------------------------
 
-/** The content files, plus any existing teacher photos, read from the working tree. */
+/** The content files, plus the existing teacher photos and journal covers, read from the working tree. */
 async function readSeedFiles() {
   const files = {};
   for (const path of SEED_PATHS) files[path] = await readFile(join(REPO_DIR, path), 'utf8');
-  const photoDir = join(REPO_DIR, PHOTO_DIR);
-  if (existsSync(photoDir)) {
-    for (const name of (await readdir(photoDir)).sort()) {
-      const full = join(photoDir, name);
+  for (const dir of IMAGE_DIRS) {
+    const imageDir = join(REPO_DIR, dir);
+    if (!existsSync(imageDir)) continue;
+    for (const name of (await readdir(imageDir)).sort()) {
+      const full = join(imageDir, name);
       if (/\.(jpe?g|png|webp)$/i.test(name) && (await stat(full)).isFile()) {
-        files[`${PHOTO_DIR}/${name}`] = new Uint8Array(await readFile(full));
+        files[`${dir}/${name}`] = new Uint8Array(await readFile(full));
       }
     }
   }
@@ -404,7 +407,7 @@ console.log(
     `  ผู้ใช้จำลอง:  ${who}`,
     `  ข้อมูลตั้งต้น: ${SEED_PATHS.join(', ')} จากโฟลเดอร์นี้`,
     '  การบันทึก:   อยู่ในหน่วยความจำเท่านั้น ไม่แก้ไฟล์ และหายเมื่อหยุดเซิร์ฟเวอร์',
-    `  รูปบนเว็บ:   ${SITE_URL} (เปิดด้วย node tools/serve.js)`,
+    `  รูปและปก:    ${SITE_URL} (เปิดด้วย node tools/serve.js)`,
     existsSync(PUBLIC_DIR) ? null : '  หมายเหตุ:    ยังไม่มีโฟลเดอร์ public/ หน้าระบบจะได้ 404',
     '  หยุด:        กด Ctrl+C',
   ]

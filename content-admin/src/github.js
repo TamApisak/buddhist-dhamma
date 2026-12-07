@@ -5,7 +5,7 @@
  * commitChanges runs, per attempt:
  *   1. GET   /repos/{o}/{r}/git/ref/heads/{branch}         -> headSha
  *   2. GET   /repos/{o}/{r}/git/commits/{headSha}           -> baseTreeSha
- *   3. plan = await apply({ readAt })   (readAt reads files at headSha, so one attempt sees one snapshot)
+ *   3. plan = await apply({ readAt, existsAt, shaAt })   (they read at headSha, so one attempt sees one snapshot)
  *   4. POST  /repos/{o}/{r}/git/blobs    for each base64 (binary) file
  *   5. POST  /repos/{o}/{r}/git/trees    { base_tree, tree }
  *   6. POST  /repos/{o}/{r}/git/commits  { message, tree, parents: [headSha] }   (no author/committer)
@@ -385,10 +385,11 @@ export function createRepoClient({
   }
 
   /**
-   * Builds and pushes one commit. apply({ readAt, existsAt, headSha, attempt }) returns
+   * Builds and pushes one commit. apply({ readAt, existsAt, shaAt, headSha, attempt }) returns
    * { files: [{ path, text } | { path, base64 } | { path, delete: true }], result }.
    * readAt(path, { binary }) reads at the attempt's head; existsAt(path) says whether a file is
-   * there, from its folder's listing, without downloading it. Errors thrown by apply
+   * there, and shaAt(path) gives its git blob sha (or null), both from its folder's listing,
+   * without downloading it. Errors thrown by apply
    * (ConflictError, ValidationError, FormatError, …) propagate at once and are never retried.
    * Resolves to { commitSha, commitUrl, result }.
    */
@@ -412,11 +413,12 @@ export function createRepoClient({
       unclear = null;
       const baseTreeSha = expectSha(head.tree?.sha, 'tree sha');
 
-      const existsAt = async (path) => {
+      const shaAt = async (path) => {
         assertRepoPath(path);
-        return (await shaFromListing(path, headSha)) !== null;
+        return shaFromListing(path, headSha);
       };
-      const plan = await apply({ readAt: (path, options) => getContents(path, headSha, options), existsAt, headSha, attempt });
+      const existsAt = async (path) => (await shaAt(path)) !== null;
+      const plan = await apply({ readAt: (path, options) => getContents(path, headSha, options), existsAt, shaAt, headSha, attempt });
       const files = checkPlan(plan);
 
       const tree = [];

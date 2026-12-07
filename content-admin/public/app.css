@@ -194,9 +194,9 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 .hbtn:hover { background: rgba(247, 243, 234, .12); color: #fff; }
 .hbtn .ico { width: 1em; height: 1em; }
 
-/* tabs: two rows of four equal columns (labels may wrap), one row of all eight from 1100px up */
+/* tabs: three rows of three equal columns (labels may wrap), one row of all nine from 1100px up */
 .tabs { background: var(--ivory-2); border-bottom: 1px solid var(--line); }
-.tabs-inner { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tabs-inner { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .tab {
   display: flex;
   align-items: center;
@@ -221,7 +221,9 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
   .tab { padding: .35rem .6rem; font-size: 1rem; }
 }
 @media (min-width: 1100px) {
+  /* all nine in one row, each label on one line (they need about 1,000 of the 1,040 px) */
   .tabs-inner { display: flex; gap: .25rem; }
+  .tab { flex: 1 1 auto; padding-inline: .4rem; font-size: .95rem; white-space: nowrap; }
 }
 
 /* ---------- session banner (sticks to the top while visible) ---------- */
@@ -371,6 +373,8 @@ body.is-writing [data-write]:not(.is-busy) { opacity: .55; cursor: not-allowed; 
   color: var(--green-700);
 }
 .thumb img { width: 100%; height: 100%; object-fit: cover; }
+/* a club journal cover: the shape of the cover files (453 × 640) */
+.thumb.thumb-cover { height: auto; aspect-ratio: 453 / 640; border-radius: 4px; box-shadow: var(--shadow-sm); }
 .lotus { width: 42px; height: 42px; fill: currentColor; opacity: .55; }
 
 .badge {
@@ -399,7 +403,7 @@ body.is-writing [data-write]:not(.is-busy) { opacity: .55; cursor: not-allowed; 
 .empty p { margin: 0; }
 
 @media (min-width: 900px) {
-  .cards-teachers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cards-teachers, .cards-club-journal { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* ---------- history ---------- */
@@ -565,6 +569,8 @@ textarea.input.ta-14 { min-height: calc(22.4em + 1.1rem + 3px); }
 
 .static-value { margin: 0 0 .2rem; }
 .static-value code { padding: .2rem .55rem; border-radius: 8px; background: var(--ivory-3); color: var(--green-900); }
+.static-number { color: var(--green-900); font-size: 1.15rem; font-weight: 700; }
+.section-note { margin: -.3rem 0 1rem; }
 
 .date-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .date-row .input { flex: 1 1 12rem; max-width: 17rem; }
@@ -672,6 +678,29 @@ textarea.input.ta-14 { min-height: calc(22.4em + 1.1rem + 3px); }
 .photo-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .9rem; }
 .photo-step { margin-top: 1rem; padding-top: 1rem; border-top: 1px dashed var(--line-2); }
 .photo-step-title { margin: 0 0 .5rem; font-size: 1.05rem; }
+
+/* ---------- club journal cover (in the form) ----------
+   The cover it has and the one picked, side by side even on a phone, at the cover's shape. */
+.cover-layout { display: flex; flex-wrap: wrap; gap: .9rem; }
+.cover-figure { width: min(160px, calc(50% - .45rem)); margin: 0; }
+.cover-frame {
+  aspect-ratio: 453 / 640;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: linear-gradient(135deg, var(--green-100) 0%, var(--ivory-3) 60%, var(--gold-100) 100%);
+  color: var(--green-700);
+  box-shadow: var(--shadow-sm);
+}
+.cover-frame img { width: 100%; height: 100%; object-fit: cover; }
+.cover-figure.is-new .cover-frame { outline: 3px solid var(--green-600); outline-offset: 2px; }
+.cover-new { color: var(--green-800); font-weight: 700; }
+.cover-files { margin: .8rem 0 0; color: var(--ink-2); font-size: .92rem; }
+.cover-notes { list-style: none; margin: .6rem 0 0; padding: 0; display: grid; gap: .45rem; }
+.cover-note { display: flex; align-items: flex-start; gap: .4rem; color: var(--brown-800); font-size: .92rem; font-weight: 600; line-height: 1.6; }
+.cover-note .ico { flex: none; margin-top: .25em; }
 
 /* the native file input stays focusable but is drawn as the button-like label after it */
 .file-input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); opacity: 0; }

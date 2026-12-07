@@ -1,9 +1,10 @@
-// Teacher photo checks on the server (DESIGN.md §11).
+// Image checks on the server: teacher photos (DESIGN.md §11) and the club journal's covers (§11.1).
 //
-// The browser resizes the photo on a canvas and always sends a JPEG as base64. The server
-// decodes it strictly, caps it at 512,000 bytes, and accepts only a JPEG whose frame header
-// (SOF) says it is at most 1,600 pixels on each side. It never trusts a declared type or file
-// name. The work is linear and small: the photo route runs within the Workers Free CPU limit.
+// The browser resizes the image on a canvas and always sends a JPEG as base64. The server
+// decodes it strictly, caps it (512,000 bytes for a photo, 307,200 for each cover), and accepts
+// only a JPEG whose frame header (SOF) says it is at most 1,600 pixels on each side. It never
+// trusts a declared type or file name. The work is linear and small: the photo route runs within
+// the Workers Free CPU limit.
 
 /** Largest accepted photo, in bytes after decoding. */
 export const MAX_IMAGE_BYTES = 512000;
@@ -12,11 +13,11 @@ export const MAX_IMAGE_SIDE = 1600;
 
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-// Thai messages for `fields.image`.
+// Thai messages for `fields.image` (and, with the cover's size before them, `fields.cover`).
 const MESSAGES = {
   missing: 'กรุณาเลือกรูปภาพ',
   malformed: 'ไฟล์รูปภาพไม่ถูกต้อง กรุณาเลือกรูปใหม่',
-  tooLarge: 'รูปภาพต้องมีขนาดไม่เกิน 500 KB',
+  tooLarge: (maxBytes) => `รูปภาพต้องมีขนาดไม่เกิน ${Math.floor(maxBytes / 1024).toLocaleString('en-US')} KB`,
   type: 'รองรับเฉพาะรูปภาพแบบ JPEG',
   dimensions: 'รูปภาพกว้างหรือสูงเกิน 1,600 พิกเซล กรุณาเลือกรูปใหม่',
 };
@@ -123,10 +124,10 @@ export function parseImageUpload(imageBase64, { maxBytes = MAX_IMAGE_BYTES } = {
     return { ok: false, message: MESSAGES.missing };
   }
   // Refuse oversize text before decoding it.
-  if (imageBase64.length > maxBase64Length(maxBytes)) return { ok: false, message: MESSAGES.tooLarge };
+  if (imageBase64.length > maxBase64Length(maxBytes)) return { ok: false, message: MESSAGES.tooLarge(maxBytes) };
   const bytes = decodeBase64Strict(imageBase64);
   if (!bytes) return { ok: false, message: MESSAGES.malformed };
-  if (bytes.length > maxBytes) return { ok: false, message: MESSAGES.tooLarge };
+  if (bytes.length > maxBytes) return { ok: false, message: MESSAGES.tooLarge(maxBytes) };
   const type = sniffImageType(bytes);
   // The editor UI always sends the JPEG its canvas made, so PNG and WebP come only from other clients.
   if (!type || type.ext !== 'jpg') return { ok: false, message: MESSAGES.type };

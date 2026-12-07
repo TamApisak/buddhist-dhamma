@@ -8,13 +8,16 @@
 |---|---|---|
 | ครูบาอาจารย์ | `content/teachers.js` และรูปใน `assets/images/teachers/` | teachers.html, teacher.html |
 | บทความวิชาการ | `content/academic.js` | academic.html |
+| วารสารชมรม | `content/club-journal.js` และภาพปกใน `assets/images/journals/` (README หลักข้อ 3.7.1) | journals.html |
 | วารสารวิชาการ | `content/journals.js` | journals.html |
 | สื่อธรรมะ | `content/media.js` (ลิงก์ YouTube) | media.html |
 | กิจกรรม | `content/activities.js` | activities.html และหน้าแรก |
 | บทความธรรมะ | `content/articles.js` | dhamma.html, article.html และหน้าแรก |
 | พุทธพจน์ | `content/teachings.js` | หน้าแรก |
 
-หน้าที่ข้อความอยู่ใน HTML (about.html, kammathan.html, contact.html) การตั้งค่าใน `content/site.js` และวารสารของชมรมใน `content/club-journal.js` (ปกและข้อมูลแต่ละฉบับบนหน้า journals.html ดู README หลักข้อ 3.7.1) ยังแก้ผ่านระบบนี้ไม่ได้
+หน้าที่ข้อความอยู่ใน HTML (about.html, kammathan.html, contact.html) และการตั้งค่าใน `content/site.js` ยังแก้ผ่านระบบนี้ไม่ได้
+
+วารสารชมรมแต่ละฉบับบันทึกพร้อมภาพปก 2 ขนาด (`<id>-906.jpg` และ `<id>-453.jpg`) ใน commit เดียว หน้าระบบตัดและย่อภาพปกจากภาพที่ผู้แก้ไขเลือก ส่วน Worker ตรวจว่าเป็น JPEG ขนาดตรงและไม่เกิน 300 KB ต่อไฟล์ การลบฉบับลบภาพปกทั้ง 2 ไฟล์ใน commit เดียวกัน รายละเอียดอยู่ใน DESIGN.md §11.1
 
 - เข้าสู่ระบบด้วยอีเมลผ่าน Cloudflare Access (รหัสยืนยันทางอีเมล ไม่มีรหัสผ่าน)
 - Cloudflare Worker `kammathan-content-admin` ตรวจโทเค็นของ Access ซ้ำ และตรวจรายชื่อ `EDITOR_EMAILS`
@@ -43,10 +46,11 @@ public/     หน้าระบบสำหรับผู้แก้ไข (
             rules.js คือการทำข้อความให้เป็นรูปแบบเดียวกัน (normalization) กฎลิงก์ รหัสลับ และรหัสที่จองไว้
             รวมทั้ง HTML ที่ Worker เก็บ ทั้งย่อหน้าประวัติ (textToParagraphs) และเนื้อหาบทความ (articleTextToHtml)
             และค่าที่ต้องตรงกับเว็บไซต์ (ARTICLE_TOPICS, LINKED_ENTRIES, SITE_PAGES) ใช้ร่วมกันทั้งหน้าระบบและ Worker
+            กฎของวารสารชมรมอยู่ที่นี่ด้วย (CLUB_JOURNAL_MONTHS, รหัสฉบับ, ปี พ.ศ. และลิงก์ไฟล์ใน assets/)
             form-diff.js คือการเทียบค่าในฟอร์ม (ช่องที่แก้ และข้อความประวัติหรือเนื้อหาบทความที่ถือว่าไม่ได้แก้)
 dev/        เซิร์ฟเวอร์ทดลองในเครื่อง และของจำลอง (GitHub, Access, บันทึกประวัติ)
-test/       ชุดทดสอบ (node:test) และ test/fixtures/ สำเนาไฟล์เนื้อหาทั้ง 7 ไฟล์ที่ตรึงไว้
-            (teachers.js และ academic.js วันที่ 30 พ.ย. 2569 อีก 5 ไฟล์วันที่ 5 ธ.ค. 2569)
+test/       ชุดทดสอบ (node:test) และ test/fixtures/ สำเนาไฟล์เนื้อหาทั้ง 8 ไฟล์ที่ตรึงไว้
+            (teachers.js และ academic.js วันที่ 30 พ.ย. 2569 อีก 5 ไฟล์วันที่ 5 ธ.ค. 2569 และ club-journal.js วันที่ 7 ธ.ค. 2569)
 tools/      run-tests.mjs และ content-format.mjs
 wrangler.toml   การตั้งค่า Worker (ค่าใน [vars] เป็นค่าสาธารณะ)
 ```
@@ -62,7 +66,7 @@ node content-admin/dev/serve.mjs
 เปิด <http://localhost:8797>
 
 - ระบบจริงทำงานกับของจำลอง: Access จำลองลงชื่อให้ `editor@example.com` ทุกคำขอ
-- GitHub จำลองเริ่มจากไฟล์เนื้อหาทั้ง 7 ไฟล์ใน `content/` ของเครื่อง
+- GitHub จำลองเริ่มจากไฟล์เนื้อหาทั้ง 8 ไฟล์ใน `content/` และรูปใน `assets/images/teachers/` กับ `assets/images/journals/` ของเครื่อง
 - **การบันทึกอยู่ในหน่วยความจำเท่านั้น** ไม่แก้ไฟล์ใน repository และไม่ติดต่อ GitHub จริง
 - กด Ctrl+C เพื่อหยุด
 
@@ -72,14 +76,14 @@ node content-admin/dev/serve.mjs
 - `DEV_EMAIL=none` จำลองคำขอที่ไม่มีโทเค็นของ Access (ได้ 401 `unauthenticated`)
 - `PORT=0` ใช้พอร์ตว่างใดก็ได้ ระบบจะพิมพ์ที่อยู่ให้
 
-รูปบนหน้าระบบโหลดจาก `SITE_URL` ซึ่งในโหมดนี้คือ <http://localhost:8765> ให้เปิดเว็บไซต์ด้วย `node tools/serve.js` ควบคู่กัน รูปที่อัปโหลดในโหมดทดลองอยู่ใน GitHub จำลองเท่านั้น จึงไม่แสดง
+รูปบนหน้าระบบโหลดจาก `SITE_URL` ซึ่งในโหมดนี้คือ <http://localhost:8765> ให้เปิดเว็บไซต์ด้วย `node tools/serve.js` ควบคู่กัน รูปที่อัปโหลดในโหมดทดลองอยู่ใน GitHub จำลองเท่านั้น จึงไม่แสดง ยกเว้นภาพปกวารสารชมรมที่เพิ่งบันทึก ซึ่งหน้าระบบแสดงจากภาพในเบราว์เซอร์จนกว่าจะโหลดหน้าใหม่ (ระบบจริงก็ทำแบบนี้ เพราะเว็บไซต์เปลี่ยนภาพภายในราว 2–10 นาที)
 
 ## ทดสอบ
 
 ```bash
 node content-admin/tools/run-tests.mjs              # ทุกไฟล์ใน test/
 node content-admin/tools/run-tests.mjs api auth     # เฉพาะไฟล์ที่ชื่อมีคำว่า api หรือ auth
-node content-admin/tools/content-format.mjs check   # ตรวจไฟล์เนื้อหาทั้ง 7 ไฟล์
+node content-admin/tools/content-format.mjs check   # ตรวจไฟล์เนื้อหาทั้ง 8 ไฟล์
 ```
 
 - `check` แจ้ง `FAIL` และจบด้วย exit 1 เฉพาะเมื่ออ่านไฟล์ไม่ได้ หรือ codec (`src/codec.js`) parse ไฟล์ไม่ได้ ซึ่งระบบทำงานกับไฟล์นั้นไม่ได้เลย ข้อความ FAIL แนะนำให้รัน `content-format.mjs convert` ถ้าไฟล์ยังเป็น JavaScript แบบเดิม
@@ -88,6 +92,7 @@ node content-admin/tools/content-format.mjs check   # ตรวจไฟล์�
 - ชุดทดสอบตรวจไฟล์เนื้อหาจริงเฉพาะสิ่งที่เว็บไซต์และระบบต้องใช้อ่านไฟล์ (codec อ่านได้ เบราว์เซอร์เห็นข้อมูลเดียวกัน ผ่าน `node --check` และ `check` ไม่มี `FAIL`) เนื้อหาที่ผู้แก้ไขเปลี่ยน หรือการแก้ด้วยมือที่ระบบยังอ่านได้ จึงไม่ทำให้การนำระบบขึ้นติดขัด การบันทึกผ่านระบบทดสอบกับสำเนาใน `test/fixtures/`
 - `test/kinds.test.mjs` ทดสอบวารสาร สื่อธรรมะ กิจกรรม บทความธรรมะ และพุทธพจน์ (กฎของแต่ละชนิด เนื้อหาบทความ เนื้อหาตัวอย่าง ค่าเดิมที่ไม่อยู่ในตัวเลือก และ API) และอ่านไฟล์จริงของเว็บไซต์ด้วย: `topics` ใน `content/site.js` ต้องเท่ากับ `ARTICLE_TOPICS` ทุกหน้าใน `SITE_PAGES` ต้องมีอยู่ ลิงก์ในหน้า `*.html` ที่โฟลเดอร์หลักต้องตรงกับ `LINKED_ENTRIES` ทั้งสองทาง และรหัสที่เขียนไว้ใน academic.html, journals.html, สคริปต์ของสองหน้านี้ และ `js/main.js` ต้องเป็นรหัสที่บทความวิชาการหรือวารสารใหม่ตั้งไม่ได้
 - ไฟล์เดียวกันสร้างคำขอบันทึกที่ใหญ่ที่สุดที่ผ่านการตรวจของทุกชนิด (ทุกช่องยาวสุดเป็นภาษาไทย ทุกลิงก์ 2,000 ตัวอักษร) แล้วตรวจว่าเล็กกว่า 80% ของ `WRITE_BODY_LIMIT` (600,000 ไบต์): ครูบาอาจารย์ราว 401 KB และวารสารซึ่งใหญ่ที่สุดราว 452 KB
+- `test/club-journal.test.mjs` ทดสอบวารสารชมรม: รหัสฉบับ ปี พ.ศ. ช่วงเดือน และลิงก์ ทุกฉบับในสำเนาวันที่ 7 ธ.ค. 2569 บันทึกซ้ำได้โดยไม่เปลี่ยน และ API ตั้งแต่ต้นจนจบ (ภาพปก 2 ขนาดใน commit เดียวกับข้อมูล ขนาดและชนิดของภาพ การแก้โดยไม่ส่งภาพปก การส่งซ้ำ ลิงก์ไฟล์ใน `assets/` ที่ต้องมีอยู่จริง และการลบพร้อมภาพปก) คำขอบันทึกวารสารชมรมใช้ขีดจำกัด `PHOTO_BODY_LIMIT` (1,000,000 ไบต์) เพราะมีภาพปก ไฟล์นี้ตรวจว่าคำขอที่ใหญ่ที่สุด (ภาพปก 2 ไฟล์ ไฟล์ละ 300 KB และทุกช่องยาวสุด) ราว 826 KB เล็กกว่า 90% ของขีดจำกัดนั้น
 
 - ทดสอบได้ทั้ง Node 22 (`~/.nvm/versions/node/v22.23.3/bin/node`) และ Node 20
 - ห้ามใส่รหัสลับจริงในชุดทดสอบ กุญแจและโทเค็นทั้งหมดสร้างขึ้นตอนรัน
@@ -109,7 +114,7 @@ workflow `.github/workflows/deploy-content-admin.yml` ทำงานเมื�
 
 ข้อควรรู้
 
-- commit ของผู้แก้ไขแตะเฉพาะ `content/` และ `assets/images/teachers/` จึงไม่ทำให้ workflow นี้ทำงาน
+- commit ของผู้แก้ไขแตะเฉพาะ `content/`, `assets/images/teachers/` และ `assets/images/journals/` จึงไม่ทำให้ workflow นี้ทำงาน
 - workflow ของ GitHub Pages ไม่เผยแพร่ `content-admin/`
 - **Worker commit ลง `main` เองด้วย** ก่อน push จากเครื่องทุกครั้ง ให้รัน `git pull --rebase` ก่อน
 

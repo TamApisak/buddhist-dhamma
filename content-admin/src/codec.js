@@ -27,6 +27,9 @@ export const KINDS = Object.freeze({
   activities: Object.freeze({ path: 'content/activities.js', global: 'ACTIVITIES' }),
   articles: Object.freeze({ path: 'content/articles.js', global: 'ARTICLES' }),
   teachings: Object.freeze({ path: 'content/teachings.js', global: 'TEACHINGS' }),
+  // The club's own quarterly journal on journals.html; each issue also has two cover files
+  // (assets/images/journals/<id>-906.jpg and <id>-453.jpg, DESIGN.md §11.1).
+  'club-journal': Object.freeze({ path: 'content/club-journal.js', global: 'CLUB_JOURNAL' }),
 });
 
 /** Canonical key order per kind (orderKeys, and where validate.js inserts a key an entry lacks). */
@@ -55,6 +58,7 @@ export const KEY_ORDER = Object.freeze({
     'featured', 'sample', 'body',
   ]),
   teachings: Object.freeze(['id', 'pali', 'thai', 'source', 'topic']),
+  'club-journal': Object.freeze(['id', 'volume', 'number', 'year', 'months', 'scene', 'link']),
 });
 
 /** The content file is not in the canonical form. The API maps it to 409 `format`. */

@@ -352,15 +352,15 @@ test('a radio offers a stored value that is no option exactly where the Worker k
     assert.ok(at >= 0, start);
     return source.slice(at, source.indexOf('\n}', at));
   };
-  const kinds = [['TEACHER', 'teacher'], ['ACADEMIC', 'academic'], ['JOURNAL', 'journal'], ['MEDIA', 'media'],
-    ['ACTIVITY', 'activity'], ['ARTICLE', 'article'], ['TEACHING', 'teaching']];
+  const kinds = [['TEACHER', 'teacher'], ['ACADEMIC', 'academic'], ['CLUB_JOURNAL', 'clubJournal'], ['JOURNAL', 'journal'],
+    ['MEDIA', 'media'], ['ACTIVITY', 'activity'], ['ARTICLE', 'article'], ['TEACHING', 'teaching']];
   for (const [fields, rules] of kinds) {
     const radios = block(ui, `const ${fields}_FIELDS = {`);
     const kept = [...radios.matchAll(/\n {2}(\w+): \{\n {4}type: 'radio',[^\n]*\bkeepStored: true/g)].map((m) => m[1]);
     const choices = [...block(server, `function ${rules}Rules(`).matchAll(/choiceField\(c, input, '(\w+)'/g)].map((m) => m[1]);
     assert.deepEqual(kept.sort(), choices.sort(), fields);
   }
-  assert.equal((ui.match(/\bkeepStored: true/g) || []).length, 3, 'media type, activity status and article topic');
+  assert.equal((ui.match(/\bkeepStored: true/g) || []).length, 4, 'club journal months, media type, activity status and article topic');
 });
 
 test('every textarea height the form uses has its CSS rule', () => {

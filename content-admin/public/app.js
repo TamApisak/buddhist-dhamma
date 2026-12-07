@@ -2,18 +2,19 @@
  * ระบบผู้ดูแลเนื้อหา — the editor UI of the content admin (DESIGN.md §13).
  *
  * Editors keep the site's content lists up to date: teacher biographies (content/teachers.js),
- * academic articles (academic.js), journals (journals.js), Dhamma media (media.js), activities
- * (activities.js), Dhamma articles (articles.js) and the Buddha's words on the home page
- * (teachings.js). Each kind's form is declared in KINDS and its field specs. Every save goes to
- * the Worker's /api (DESIGN.md §6), which commits to GitHub; the public site redeploys within
- * about 2–10 minutes.
+ * academic articles (academic.js), the club's own journal with its covers (club-journal.js),
+ * journals (journals.js), Dhamma media (media.js), activities (activities.js), Dhamma articles
+ * (articles.js) and the Buddha's words on the home page (teachings.js). Each kind's form is
+ * declared in KINDS and its field specs. Every save goes to the Worker's /api (DESIGN.md §6),
+ * which commits to GitHub; the public site redeploys within about 2–10 minutes.
  *
  * Plain ES2022 module: no build step, no dependencies. Two small modules beside it:
  *   rules.js      the Worker's text normalization (cleanLine, cleanText), its link, secret and
  *                 reserved-id rules, the bio HTML it stores (textToParagraphs, checked by
  *                 paragraphsSecretProblem), the article body check (articleBodyCheck, and
- *                 articleTextLength for the counter) and the entries a fixed page links to
- *                 (linkedFrom), shared with the Worker (src/validate.js)
+ *                 articleTextLength for the counter), the club journal's rules (its months,
+ *                 limits, id, year and link) and the entries a fixed page links to (linkedFrom),
+ *                 shared with the Worker (src/validate.js)
  *   form-diff.js  comparing form values: which fields the editor changed (for the box after
  *                 "โหลดข้อมูลล่าสุด"), and which bio, teaching or article text the Worker keeps
  *                 as it is stored (sameParagraphs, sameArticleBody)
@@ -25,7 +26,8 @@
  *   5. State, data cache and routing (hash routes and the unsaved-change guard)
  *   6. Screens: lists, history, not found, errors
  *   7. The edit form (FormView): fields, repeatable rows, checks, save, delete, conflicts
- *   8. Photos (PhotoPanel): resize in the browser, preview, upload, delete
+ *   8. Photos (PhotoPanel): resize in the browser, preview, upload, delete; and the club
+ *      journal's covers (CoverField): crop and resize in the browser, sent with the save
  *   9. Start-up
  *
  * Rules kept throughout:
@@ -38,7 +40,8 @@
  */
 
 import {
-  ARTICLE_TOPICS, articleBodyCheck, articleStoredText, articleTextLength, cleanLine, cleanText, linkedFrom,
+  ARTICLE_TOPICS, CLUB_JOURNAL_LIMITS, CLUB_JOURNAL_MONTHS, RULE_MESSAGES, articleBodyCheck, articleStoredText,
+  articleTextLength, buddhistYearProblem, cleanLine, cleanText, clubJournalId, issueLinkProblem, linkedFrom,
   paragraphsSecretProblem, reservedIdProblem, secretProblem, sitePathProblem, urlProblem, youtubeIdOf,
 } from './rules.js';
 import {
@@ -59,6 +62,17 @@ const PHOTO_MAX_BYTES = 512000; // 500 KB, the server's cap after decoding (DESI
 const PHOTO_MAX_INPUT_BYTES = 40 * 1024 * 1024;
 const PHOTO_NOTE_MAX = 300;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+// The club journal's two cover files (DESIGN.md §11.1): JPEGs of exactly these sizes, each at most
+// 300 KB (COVER_SIZES and COVER_MAX_BYTES in src/app.js). The picked image is cropped to the
+// cover's shape around its middle; a crop of more than COVER_CROP_NOTE of it is pointed out.
+const COVER_SIZES = Object.freeze([
+  Object.freeze({ key: 'image906', width: 906, height: 1280 }),
+  Object.freeze({ key: 'image453', width: 453, height: 640 }),
+]);
+const COVER_MAX_BYTES = 307200;
+const COVER_QUALITIES = [0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55];
+const COVER_CROP_NOTE = 0.03;
 
 /** The server's Thai messages (DESIGN.md §6), used when a response carries none. */
 const MESSAGES = Object.freeze({
@@ -128,16 +142,19 @@ const V = Object.freeze({
  *   url         an https link
  *   youtube     a YouTube link or video id (media)
  *   sitelink    an https link or a page of this site (a journal's related articles)
+ *   issuelink   an https link or a file of this site under assets/ (a club journal issue)
  *   int         a whole number, or empty
  *   date        YYYY-MM-DD, or empty
  *   radio       one of `options`
  *   list        repeatable rows of one text each (`item` is line or longline)
  *   pairs       repeatable rows of several texts each (`sub`)
+ *   cover       the club journal's cover image (CoverField), sent with the save
  * Optional spec keys: requiredMsg (the field is required; its label says so), requiredIf(item)
  * (the label says so for that entry; validate() has the rule), onlyIf(item) (the field is shown
  * and sent only for such an entry), keepStored (a radio: a stored text that is not an option is
- * offered as an extra option, as the Worker keeps it; choiceField), hint and hint2, defaultNew,
- * markupKey.
+ * offered as an extra option, as the Worker keeps it; choiceField), problem(n) (an int: its
+ * message for a number, null when the number is fine), fixed (typed once when creating, shown
+ * read-only afterwards, like an id), hint and hint2, defaultNew, markupKey.
  */
 const TEACHER_FIELDS = {
   id: { type: 'id', max: 60, label: 'รหัสหน้า (ภาษาอังกฤษ)', hint: 'ใช้ในลิงก์ เช่น luangpu-thet ใช้ a–z ตัวเลข และขีดกลาง ตั้งแล้วเปลี่ยนไม่ได้' },
@@ -345,8 +362,55 @@ const TEACHING_FIELDS = {
   topic: { type: 'line', max: 60, label: 'หมวด (ไม่แสดงบนเว็บ)', hint: 'เช่น ศีล สมาธิ หรือ ปัญญา' },
 };
 
+// Worded like the Worker's messages (MSG in src/validate.js), so both read the same.
+const CLUB_VOLUME_MSG = `กรุณาใส่ปีที่ของวารสาร เป็นตัวเลข 1–${CLUB_JOURNAL_LIMITS.volumeMax}`;
+const CLUB_NUMBER_MSG = `กรุณาใส่ฉบับที่ เป็นตัวเลข 1–${CLUB_JOURNAL_LIMITS.numberMax}`;
+const between = (min, max, message) => (n) => (Number.isInteger(n) && n >= min && n <= max ? null : message);
+
+/**
+ * The club's own journal, one entry per issue (content/club-journal.js, DESIGN.md §11.1). Its id
+ * is y<volume>-n<number>, made from the two numbers when the issue is added, so they are fixed
+ * afterwards. Everything here is printed on the cover; the cover itself is sent with the save.
+ */
+const CLUB_JOURNAL_FIELDS = {
+  volume: {
+    type: 'int', label: 'ปีที่', fixed: true, requiredMsg: CLUB_VOLUME_MSG,
+    problem: between(1, CLUB_JOURNAL_LIMITS.volumeMax, CLUB_VOLUME_MSG),
+  },
+  number: {
+    type: 'int', label: 'ฉบับที่', fixed: true, requiredMsg: CLUB_NUMBER_MSG,
+    problem: between(1, CLUB_JOURNAL_LIMITS.numberMax, CLUB_NUMBER_MSG),
+  },
+  year: { type: 'int', label: 'ปี พ.ศ.', requiredMsg: RULE_MESSAGES.year, problem: buddhistYearProblem, hint: 'ตามที่พิมพ์บนปก เช่น 2570' },
+  months: {
+    type: 'radio', label: 'ช่วงเดือน', requiredMsg: 'กรุณาเลือกช่วงเดือนที่พิมพ์บนปก', keepStored: true,
+    hint: 'ตามที่พิมพ์บนปก',
+    options: CLUB_JOURNAL_MONTHS.map((m) => ({ value: m, title: m, desc: '' })),
+  },
+  cover: { type: 'cover', label: 'ภาพปก', requiredMsg: 'กรุณาเลือกภาพปก' },
+  scene: {
+    type: 'longline', max: 300, label: 'คำบรรยายภาพปก', requiredMsg: 'กรุณาบรรยายภาพบนปก',
+    hint: 'บรรยายสั้น ๆ ว่าบนปกเป็นภาพอะไร เช่น ดอกบัวสีชมพูบานเหนือผิวน้ำ ข้อความนี้แสดงในหัวข้อ “ภาพปก” ของฉบับล่าสุดบนหน้าเว็บ และใช้อธิบายภาพปกให้ผู้ที่มองไม่เห็นภาพ',
+  },
+  link: {
+    type: 'issuelink', label: 'ลิงก์อ่านฉบับเต็ม (ถ้ามี)',
+    hint: 'ลิงก์ https:// ของไฟล์ PDF หรือหน้าที่เปิดอ่านฉบับนี้ได้ หรือที่อยู่ไฟล์ในเว็บไซต์ที่ขึ้นต้นด้วย assets/ เช่น assets/journals/y2-n1.pdf ถ้ามีลิงก์ หน้าเว็บจะแสดงปุ่ม “อ่านฉบับนี้” ถ้าเว้นว่างไว้ จะแสดงเฉพาะปก',
+  },
+};
+
 const joinParts = (parts) => parts.filter(Boolean).map(String).join(' · ');
 const sampleBadge = (item) => (item && item.sample === true ? { text: 'ตัวอย่าง', cls: 'badge-wait' } : null);
+
+/** True when a club journal issue has its volume and number (the site leaves out one without). */
+const issueNumbers = (item) => Number(item.volume) > 0 && Number(item.number) > 0;
+
+/** Club journal issues newest first: by volume, then number, as the site orders them (js/journals.js). */
+function newestIssueFirst(a, b) {
+  const key = (x) => (issueNumbers(x) ? [Number(x.volume), Number(x.number)] : [0, 0]);
+  const [av, an] = key(a);
+  const [bv, bn] = key(b);
+  return (bv - av) || (bn - an);
+}
 
 /** Everything that differs between the kinds of content. */
 const KINDS = {
@@ -393,9 +457,43 @@ const KINDS = {
       'pages', 'published', 'issn', 'keywords', 'summary', 'url', 'pdf', 'rights'],
     nameOf: (item) => (item && (item.title || item.id)) || '',
   },
+  'club-journal': {
+    title: 'วารสารชมรม',
+    intro: 'วารสารของชมรมแต่ละฉบับพร้อมภาพปก ที่แสดงบนชั้นหนังสือในหน้าวารสารของเว็บไซต์ เรียงจากฉบับใหม่สุด ฉบับบนสุดแสดงเป็น “ฉบับล่าสุด” บนหน้าเว็บ',
+    addLabel: 'เพิ่มฉบับใหม่',
+    newTitle: 'เพิ่มวารสารชมรมฉบับใหม่',
+    editEyebrow: 'แก้ไขวารสารชมรม',
+    backLabel: 'กลับไปรายการวารสารชมรม',
+    emptyText: 'ยังไม่มีวารสาร กด “เพิ่มฉบับใหม่” เพื่อเริ่ม',
+    deleteText: 'ลบฉบับนี้ออกจากหน้าวารสาร รวมทั้งภาพปกทั้ง 2 ขนาด',
+    deleteConfirm: 'ฉบับนี้และภาพปกจะหายจากเว็บไซต์ภายในราว 2–10 นาที ถ้าลบผิด ต้องให้ผู้ดูแลระบบช่วยกู้คืน',
+    fields: CLUB_JOURNAL_FIELDS,
+    sections: [
+      {
+        title: 'ข้อมูลฉบับ',
+        fields: [['volume', 'number'], 'year', 'months'],
+        note: {
+          create: 'ใส่ตามที่พิมพ์บนปก ปีที่และฉบับที่ตั้งแล้วเปลี่ยนไม่ได้ เพราะใช้เป็นรหัสของฉบับและชื่อไฟล์ภาพปก',
+          edit: 'ปีที่และฉบับที่เปลี่ยนไม่ได้ เพราะใช้เป็นรหัสของฉบับและชื่อไฟล์ภาพปก ถ้าใส่ผิด ให้ลบฉบับนี้แล้วเพิ่มใหม่',
+        },
+      },
+      { title: 'ภาพปกและคำบรรยาย', fields: ['cover', 'scene'] },
+      { title: 'ลิงก์', fields: ['link'] },
+    ],
+    // ClubJournalInput (DESIGN.md §6): the Worker reads volume and number only for a new issue.
+    inputKeys: ['volume', 'number', 'year', 'months', 'scene', 'link'],
+    // The id of a new issue, from its numbers (payload() has them as numbers).
+    idOf: (item) => clubJournalId(item.volume, item.number),
+    idField: 'number', // where "this issue exists" is shown
+    existsMessage: (item) => `มีวารสารปีที่ ${item.volume} ฉบับที่ ${item.number} อยู่แล้ว`,
+    existsAdvice: 'ฉบับนี้อาจเป็นฉบับที่บันทึกไว้แล้ว กด “โหลดข้อมูลล่าสุด” เพื่อเปิดฉบับนั้น ระบบจะแสดงช่องที่คุณพิมพ์ไว้ให้เทียบ ถ้าเป็นฉบับอื่น ให้แก้ปีที่หรือฉบับที่ แล้วกดบันทึกอีกครั้ง',
+    nameOf: (item) => (item && issueNumbers(item) ? `ปีที่ ${item.volume} ฉบับที่ ${item.number}` : (item && item.id) || ''),
+    // Newest first, as the site's shelves read (js/journals.js): the first one is the latest issue.
+    listOrder: (items) => items.slice().sort(newestIssueFirst),
+  },
   journals: {
     title: 'วารสารวิชาการ',
-    intro: 'วารสารที่แสดงในส่วนวารสารวิชาการของหน้าวารสารบนเว็บไซต์ เรียงตามลำดับบนหน้าเว็บ (วารสารของชมรมแต่ละฉบับยังแก้ผ่านระบบนี้ไม่ได้)',
+    intro: 'วารสารที่แสดงในส่วนวารสารวิชาการของหน้าวารสารบนเว็บไซต์ เรียงตามลำดับบนหน้าเว็บ (วารสารของชมรมแต่ละฉบับอยู่ในแท็บ “วารสารชมรม”)',
     addLabel: 'เพิ่มวารสาร',
     newTitle: 'เพิ่มวารสาร',
     editEyebrow: 'แก้ไขวารสารวิชาการ',
@@ -506,7 +604,7 @@ const KINDS = {
 const ID_IN_LINK = new Set(['teachers', 'academic', 'journals', 'articles']);
 
 /** The kinds whose new entries go first in their file (src/app.js NEW_FIRST). */
-const NEW_FIRST = new Set(['academic', 'media', 'activities', 'articles', 'teachings']);
+const NEW_FIRST = new Set(['academic', 'club-journal', 'media', 'activities', 'articles', 'teachings']);
 
 /** History rows (the server's commit subjects, DESIGN.md §10). */
 const ACTION_LABELS = {
@@ -522,6 +620,7 @@ const ACTION_LABELS = {
     update: 'แก้ไขบทความวิชาการ',
     delete: 'ลบบทความวิชาการ',
   },
+  'club-journal': { create: 'เพิ่มวารสารของชมรม', update: 'แก้ไขวารสารของชมรม', delete: 'ลบวารสารของชมรม' },
   journals: { create: 'เพิ่มวารสารวิชาการ', update: 'แก้ไขวารสารวิชาการ', delete: 'ลบวารสารวิชาการ' },
   media: { create: 'เพิ่มสื่อธรรมะ', update: 'แก้ไขสื่อธรรมะ', delete: 'ลบสื่อธรรมะ' },
   activities: { create: 'เพิ่มกิจกรรม', update: 'แก้ไขกิจกรรม', delete: 'ลบกิจกรรม' },
@@ -682,6 +781,8 @@ function publicPageUrl(kind, item) {
     return item.status === 'compiled' && item.bioText ? `${state.siteUrl}/teacher.html?id=${id}` : `${state.siteUrl}/teachers.html`;
   }
   if (kind === 'academic' || kind === 'journals') return `${state.siteUrl}/${kind}.html#${id}`;
+  // The shelf of the issue's volume (js/journals.js names it cj-year-<volume>).
+  if (kind === 'club-journal' && issueNumbers(item)) return `${state.siteUrl}/journals.html#cj-year-${Number(item.volume)}`;
   if (kind === 'articles') return `${state.siteUrl}/article.html?id=${id}`;
   if (kind === 'activities' && isPastActivity(item)) return `${publicListUrl(kind)}?tab=past`;
   return publicListUrl(kind);
@@ -706,8 +807,8 @@ function isPastActivity(item) {
 
 /** The public page that lists a kind (the home page shows the teachings). */
 const LIST_PAGES = {
-  teachers: 'teachers.html', academic: 'academic.html', journals: 'journals.html', media: 'media.html',
-  activities: 'activities.html', articles: 'dhamma.html', teachings: '',
+  teachers: 'teachers.html', academic: 'academic.html', 'club-journal': 'journals.html', journals: 'journals.html',
+  media: 'media.html', activities: 'activities.html', articles: 'dhamma.html', teachings: '',
 };
 
 function publicListUrl(kind) {
@@ -1031,6 +1132,7 @@ const state = {
   data: Object.fromEntries(Object.keys(KINDS).map((k) => [k, null])), // { items, at } per kind
   loading: Object.fromEntries(Object.keys(KINDS).map((k) => [k, null])), // the list request in flight
   localPhotos: new Map(), // teacher id -> { path, url }: a photo uploaded in this visit (the site lags)
+  localCovers: new Map(), // club journal issue id -> its covers saved in this visit ({ big, small }, the site lags)
   hash: '', // the route on screen
   form: null, // the FormView on screen, if any
   renderSeq: 0,
@@ -1296,8 +1398,14 @@ async function listScreen(kind, { force }) {
   const items = await loadList(kind, { force });
   const cfg = KINDS[kind];
   const add = el('a', { class: 'btn btn-primary', href: `#/${kind}/new` }, icon('plus'), el('span', { text: cfg.addLabel }));
+  const card = (item, i) => {
+    if (kind === 'teachers') return teacherCard(item);
+    if (kind === 'academic') return articleCard(item);
+    if (kind === 'club-journal') return coverCard(item, i === 0);
+    return entryCard(kind, item);
+  };
   const body = items.length
-    ? el('ul', { class: `cards cards-${kind}`, role: 'list' }, items.map((item) => (kind === 'teachers' ? teacherCard(item) : kind === 'academic' ? articleCard(item) : entryCard(kind, item))))
+    ? el('ul', { class: `cards cards-${kind}`, role: 'list' }, (cfg.listOrder ? cfg.listOrder(items) : items).map(card))
     : el('div', { class: 'empty' }, el('p', { text: cfg.emptyText }));
   return el('section', { class: 'screen' },
     screenHead(cfg.title, cfg.intro, add),
@@ -1354,6 +1462,34 @@ function articleCard(item) {
       el('h2', { class: 'card-title clamp-3', text: name }),
       parts.length ? el('p', { class: 'card-sub', text: parts.join(' · ') }) : null,
       editLink('academic', item.id, name)));
+}
+
+/** The cover to show for a club journal issue: one saved in this visit first, then the public site's. */
+function coverSrc(item) {
+  const local = state.localCovers.get(item.id);
+  return local ? local.small.url : safeHttpUrl(item.coverUrl);
+}
+
+/** A club journal issue: its cover, the latest-issue badge for the first card, and its months. */
+function coverCard(item, latest) {
+  const name = KINDS['club-journal'].nameOf(item);
+  const thumb = el('div', { class: 'thumb thumb-cover' });
+  const src = coverSrc(item);
+  if (src) {
+    const img = el('img', { src, alt: '', loading: 'lazy', decoding: 'async' });
+    img.addEventListener('error', () => img.replaceWith(lotus()), { once: true }); // e.g. not on the site yet
+    thumb.append(img);
+  } else {
+    thumb.append(lotus());
+  }
+  const period = [item.months, item.year].filter((x) => x !== null && x !== undefined && x !== '').map(String).join(' ');
+  return el('li', { class: 'card' },
+    thumb,
+    el('div', { class: 'card-body' },
+      latest ? el('p', { class: 'card-badges' }, el('span', { class: 'badge badge-ok', text: 'ฉบับล่าสุด' })) : null,
+      el('h2', { class: 'card-title', text: name }),
+      period ? el('p', { class: 'card-sub', text: period }) : null,
+      editLink('club-journal', item.id, name)));
 }
 
 /** A list card for the kinds after teachers and academic: KINDS[kind].card gives badges and a line. */
@@ -1466,8 +1602,8 @@ function showFatal(err) {
  * One add/edit form. `item` is the entry as the API returns it (TeacherView / AcademicView), or
  * null for a new entry. `previousOf` holds the fields the editor changed before "load latest"
  * (only those), and `previousBase` the values those fields had when the editor started (null for
- * a new entry); `staged` is a photo picked but not uploaded yet, carried over when the form is
- * redrawn.
+ * a new entry); `staged` is a photo picked but not uploaded yet (a teacher), or a cover picked but
+ * not saved yet (a club journal issue), carried over when the form is redrawn.
  */
 class FormView {
   constructor(kind, item, { previousOf = null, previousBase = null, staged = null } = {}) {
@@ -1486,6 +1622,7 @@ class FormView {
     this.disposed = false;
     this.resultUnknown = false; // the last save lost its answer: it may have gone through
     this.photo = kind === 'teachers' ? new PhotoPanel(this, staged) : null;
+    this.cover = kind === 'club-journal' ? new CoverField(this, staged) : null;
   }
 
   // ---- building ----
@@ -1547,12 +1684,22 @@ class FormView {
 
   dispose() {
     this.disposed = true;
+    if (this.cover) this.cover.release();
+  }
+
+  /** Hands a picked photo or cover that is not saved yet to a redrawn form. */
+  takeStaged() {
+    if (this.photo) return this.photo.takeStaged();
+    if (this.cover) return this.cover.takeStaged();
+    return null;
   }
 
   buildSection(section) {
     const id = uid('sec');
     const box = el('section', { class: 'panel', 'aria-labelledby': id },
       el('h2', { class: 'section-title', id, text: section.title }));
+    const note = section.note ? section.note[this.isCreate ? 'create' : 'edit'] : null;
+    if (note) box.append(el('p', { class: 'hint section-note', text: note }));
     for (const entry of section.fields) {
       const node = Array.isArray(entry)
         ? el('div', { class: 'field-row' }, entry.map((key) => this.buildField(key)).filter(Boolean))
@@ -1567,6 +1714,8 @@ class FormView {
     const spec = this.cfg.fields[key];
     if (spec.onlyIf && !spec.onlyIf(this.item)) return null;
     if (spec.type === 'id' && !this.isCreate) return this.buildIdDisplay(spec);
+    if (spec.fixed && !this.isCreate) return this.buildFixedDisplay(key, spec);
+    if (spec.type === 'cover') return this.cover.build(key, spec);
     if (spec.type === 'radio') return this.buildRadio(key, spec);
     if (spec.type === 'list' || spec.type === 'pairs') return this.buildList(key, spec);
     return this.buildInputField(key, spec);
@@ -1606,7 +1755,7 @@ class FormView {
       input = el('input', { ...base, class: 'input input-short', type: 'text', inputmode: 'numeric', autocapitalize: 'none', spellcheck: 'false', enterkeyhint: 'next' });
     } else if (type === 'id') {
       input = el('input', { ...base, type: 'text', autocapitalize: 'none', spellcheck: 'false', lang: 'en', enterkeyhint: 'next' });
-    } else if (type === 'youtube' || type === 'sitelink') {
+    } else if (type === 'youtube' || type === 'sitelink' || type === 'issuelink') {
       // Links and video ids are case-sensitive: a phone must not capitalize or "correct" them.
       input = el('input', { ...base, type: 'text', inputmode: 'url', autocapitalize: 'none', spellcheck: 'false', lang: 'en', enterkeyhint: 'next' });
     } else if (type === 'date') {
@@ -1695,6 +1844,14 @@ class FormView {
       el('p', { class: 'label', text: spec.label }),
       el('p', { class: 'static-value', lang: 'en' }, el('code', { text: this.item.id })),
       el('p', { class: 'hint', text: ID_IN_LINK.has(this.kind) ? 'รหัสนี้ใช้ในลิงก์ของหน้าเว็บ จึงเปลี่ยนไม่ได้' : 'รหัสนี้ใช้อ้างอิงรายการในระบบ จึงเปลี่ยนไม่ได้' }));
+  }
+
+  /** A value typed once when the entry was added (spec.fixed): shown, never sent again. */
+  buildFixedDisplay(key, spec) {
+    const value = this.item[key];
+    return el('div', { class: 'field' },
+      el('p', { class: 'label', text: spec.label }),
+      el('p', { class: 'static-value static-number', text: value === null || value === undefined ? '' : String(value) }));
   }
 
   buildRadio(key, spec) {
@@ -1968,15 +2125,20 @@ class FormView {
   isDirty() {
     if (this.discarded || this.disposed) return false;
     if (this.photo && this.photo.hasStaged()) return true;
+    if (this.cover && (this.cover.hasStaged() || this.cover.preparing)) return true;
     if (this.previousOpen) return true;
     return this.snapshot() !== this.initial;
   }
 
-  /** The `item` body of PUT (TeacherInput / AcademicInput). */
+  /**
+   * The `item` body of PUT (TeacherInput / AcademicInput / …). A field without a control on this
+   * form (spec.onlyIf, or spec.fixed on an edit) is not sent. A new entry's id is the id field, or
+   * comes from other fields (cfg.idOf: a club journal issue's numbers).
+   */
   payload(values) {
     const item = {};
-    if (this.isCreate) item.id = values.id.trim().toLowerCase();
     for (const key of this.cfg.inputKeys) {
+      if (values[key] === undefined) continue;
       const spec = this.cfg.fields[key];
       let value = values[key];
       if (spec.type === 'int') {
@@ -1985,6 +2147,7 @@ class FormView {
       }
       item[key] = value;
     }
+    if (this.isCreate) item.id = this.cfg.idOf ? this.cfg.idOf(item) : values.id.trim().toLowerCase();
     return item;
   }
 
@@ -2060,8 +2223,13 @@ class FormView {
           break;
         }
         case 'int': {
+          // As the Worker reads it (readInt in src/validate.js): Thai digits count, anything else
+          // that is not a whole number is no number. spec.problem words the message for a number.
           const digits = arabicDigits(cleanLine(value));
-          if (digits && (!/^\d{1,6}$/.test(digits) || Number(digits) < 1 || Number(digits) > spec.max)) fail(key, spec.msg);
+          if (!digits) { if (spec.requiredMsg) fail(key, spec.requiredMsg); break; }
+          const n = /^\d{1,6}$/.test(digits) ? Number(digits) : NaN;
+          const problem = spec.problem ? spec.problem(n) : (Number.isInteger(n) && n >= 1 && n <= spec.max ? null : spec.msg);
+          if (problem) fail(key, problem);
           break;
         }
         case 'date': {
@@ -2073,6 +2241,20 @@ class FormView {
         }
         case 'radio':
           if (!value) fail(key, spec.requiredMsg);
+          break;
+        case 'issuelink': {
+          // A club journal issue's link (issueLinkField in src/validate.js): empty is fine, and a
+          // link kept exactly as stored is not checked again.
+          const text = cleanLine(value);
+          if (!text || text === stored(key)) break;
+          const problem = issueLinkProblem(text) || secretProblem(text);
+          if (problem) fail(key, problem);
+          break;
+        }
+        case 'cover':
+          // The cover goes with the save: a new issue needs one, and one still being prepared waits.
+          if (this.cover.preparing) fail(key, 'กำลังเตรียมภาพปก กรุณารอสักครู่แล้วกดบันทึกอีกครั้ง');
+          else if (this.isCreate && !this.cover.hasStaged()) fail(key, spec.requiredMsg);
           break;
         case 'youtube': {
           // The Worker stores the video id only (youtubeIdOf, public/rules.js). An item that plays
@@ -2122,6 +2304,11 @@ class FormView {
     }
     if (this.kind === 'activities' && values.date && values.endDate && values.endDate.trim() < values.date.trim()) {
       fail('endDate', 'วันสิ้นสุดต้องไม่ก่อนวันที่จัด');
+    }
+    // A new entry whose id comes from other fields (a club journal issue's numbers) may be taken.
+    if (this.isCreate && this.cfg.idOf && !Object.keys(fields).some((path) => this.cfg.fields[path] && this.cfg.fields[path].fixed)) {
+      const item = this.payload(values);
+      if (findCached(this.kind, item.id)) fail(this.cfg.idField, this.cfg.existsMessage(item));
     }
     return fields;
   }
@@ -2225,12 +2412,16 @@ class FormView {
       ? 'รูปที่คุณเลือกไว้ยังอยู่ กด “โหลดข้อมูลล่าสุด” แล้วติ๊กยืนยันสิทธิ์และกดอัปโหลดอีกครั้ง'
       : {
         // A new entry whose id is taken may be the editor's own, saved a moment ago.
-        exists: 'รายการรหัสนี้อาจเป็นรายการที่บันทึกไว้แล้ว กด “โหลดข้อมูลล่าสุด” เพื่อเปิดรายการนั้น ระบบจะแสดงช่องที่คุณพิมพ์ไว้ให้เทียบ ถ้าเป็นรายการใหม่อีกรายการ ให้เปลี่ยนรหัสแล้วกดบันทึกอีกครั้ง',
+        exists: this.cfg.existsAdvice || 'รายการรหัสนี้อาจเป็นรายการที่บันทึกไว้แล้ว กด “โหลดข้อมูลล่าสุด” เพื่อเปิดรายการนั้น ระบบจะแสดงช่องที่คุณพิมพ์ไว้ให้เทียบ ถ้าเป็นรายการใหม่อีกรายการ ให้เปลี่ยนรหัสแล้วกดบันทึกอีกครั้ง',
         conflict: 'ข้อความที่คุณพิมพ์ไว้ยังอยู่ในฟอร์ม เมื่อกด “โหลดข้อมูลล่าสุด” ระบบจะแสดงช่องที่คุณแก้ไว้ให้คัดลอกไปใส่ใหม่',
       }[err.code] || 'ข้อความที่คุณพิมพ์ไว้ยังอยู่ในฟอร์ม คัดลอกเก็บไว้ได้ก่อนกด “โหลดข้อมูลล่าสุด”';
+    // A cover picked but not saved goes with "โหลดข้อมูลล่าสุด" to the redrawn form (takeStaged).
+    const coverKept = this.cover && this.cover.hasStaged() && ['exists', 'conflict'].includes(err.code)
+      ? 'ภาพปกที่เลือกไว้จะยังอยู่ ไม่ต้องเลือกใหม่'
+      : '';
     return el('div', { class: 'alert alert-warn' },
       el(`h${level}`, { class: 'alert-title' }, icon('alert'), el('span', { text: err.message })),
-      el('p', { text: advice }),
+      el('p', { text: coverKept ? `${advice} ${coverKept}` : advice }),
       el('div', { class: 'alert-actions' }, reload));
   }
 
@@ -2251,9 +2442,11 @@ class FormView {
     }
     if (err.status === 409) {
       container.replaceChildren(this.conflictAlert(err, { level, photo }));
-      if (err.code === 'exists' && this.controls.id) {
-        this.setTargetError(this.controls.id.target, err.message);
-        focusTarget(this.controls.id.target);
+      // The field of a taken id: the id itself, or the field cfg.idField names (cfg.idOf).
+      const idCtrl = this.controls.id || (this.cfg.idField ? this.controls[this.cfg.idField] : null);
+      if (err.code === 'exists' && idCtrl) {
+        this.setTargetError(idCtrl.target, this.cfg.existsMessage ? this.cfg.existsMessage(this.payload(this.collect())) : err.message);
+        focusTarget(idCtrl.target);
       } else {
         container.focus();
       }
@@ -2288,10 +2481,13 @@ class FormView {
     const id = this.isCreate ? item.id : this.item.id;
     const path = `/api/${this.kind}/${encodeURIComponent(id)}`;
     const body = { baseHash: this.isCreate ? null : this.baseHash, item };
+    // A club journal issue's cover goes in the same save, so the issue and its cover change in one commit.
+    const sentCover = this.cover ? this.cover.staged : null;
     let res = null;
     let retried = false;
     await runWrite(this.saveBtn, 'กำลังบันทึก…', async () => {
       try {
+        if (sentCover) body.cover = await coverBody(sentCover);
         try {
           res = await api('PUT', path, body);
         } catch (err) {
@@ -2312,14 +2508,19 @@ class FormView {
     });
     // Outside runWrite: the write is over, so the page may move on. "No change" after a lost
     // answer, or for a new entry, means the earlier attempt stored it: that is a save.
-    if (res && !this.disposed) this.afterSave(res, { retried: retried || this.resultUnknown || this.isCreate });
+    if (res && !this.disposed) this.afterSave(res, { retried: retried || this.resultUnknown || this.isCreate, sentCover });
   }
 
-  /** `retried`: the save may have been stored by an earlier attempt; "no change" is then a save. */
-  afterSave(res, { retried = false } = {}) {
+  /**
+   * `retried`: the save may have been stored by an earlier attempt; "no change" is then a save.
+   * `sentCover`: the cover sent with it, which is now the issue's cover.
+   */
+  afterSave(res, { retried = false, sentCover = null } = {}) {
     const item = isObject(res.item) && typeof res.item.id === 'string' ? res.item : null;
+    if (sentCover && this.cover.staged === sentCover) this.cover.staged = null;
     if (!item) {
       // Saved, but the answer has no entry: show the list, fetched again.
+      if (sentCover) revokeCover(sentCover);
       state.data[this.kind] = null;
       this.discarded = true;
       navigate(`#/${this.kind}`, { skipGuard: true });
@@ -2327,7 +2528,9 @@ class FormView {
       return;
     }
     upsertCached(this.kind, item);
-    const staged = this.photo ? this.photo.takeStaged() : null;
+    // The saved cover shows from memory in this visit: the site has it only after it redeploys.
+    if (sentCover) keepLocalCover(item.id, sentCover);
+    const staged = this.takeStaged();
     showForm(new FormView(this.kind, item, { staged }), `#/${this.kind}/edit/${encodeURIComponent(item.id)}`);
     if (res.commitUrl === null && !retried) toast(UNCHANGED_MESSAGE, { kind: 'info' });
     else toast(SAVED_MESSAGE, { href: publicPageUrl(this.kind, item) });
@@ -2362,6 +2565,7 @@ class FormView {
       if (deleted) {
         removeCached(kind, id);
         state.localPhotos.delete(id);
+        dropLocalCover(id);
       }
     });
     if (!deleted) return;
@@ -2381,7 +2585,9 @@ class FormView {
     const changed = editorChanges(this.cfg.fields, this.cfg.inputKeys, this.initialValues, this.collect());
     const typed = mergeTyped({ previousOf: this.previousOf, previousBase: this.previousBase }, changed, this.initialValues,
       { isCreate: this.isCreate });
-    const wantedId = this.isCreate && this.controls.id ? this.controls.id.get().trim().toLowerCase() : null;
+    const wantedId = !this.isCreate ? null
+      : this.cfg.idOf ? this.payload(this.collect()).id
+        : this.controls.id ? this.controls.id.get().trim().toLowerCase() : null;
     let items;
     try {
       items = await loadList(this.kind, { force: true });
@@ -2398,7 +2604,7 @@ class FormView {
       if (moved && code === 'gone') toast(MESSAGES.gone, { kind: 'info' });
       return;
     }
-    const staged = this.photo ? this.photo.takeStaged() : null;
+    const staged = this.takeStaged();
     const view = new FormView(this.kind, fresh, { ...(typed || {}), staged });
     showForm(view, `#/${this.kind}/edit/${encodeURIComponent(fresh.id)}`);
     if (view.previousOpen) {
@@ -2870,6 +3076,287 @@ class PhotoPanel {
         if (!view.disposed) this.view.showApiError(err, this.alerts, { level: 3 });
       }
     });
+  }
+}
+
+/* ---- the club journal's covers ---- */
+
+/**
+ * Makes the two cover files of a club journal issue from a picked image, in the browser
+ * (DESIGN.md §11.1). The middle of the image is cropped to the cover's shape (906:1280), drawn
+ * on white at 906 × 1280 and, from that, at 453 × 640; each is exported as JPEG at quality 0.9,
+ * then 0.85, … 0.55 until it is at most 300 KB. Resolves to { big, small, notes }: big and small
+ * are { blob, url, width, height, size } (`url` a blob: URL for the preview), and notes say what
+ * to check (a picture smaller than the large cover, a crop of more than 3% of it).
+ */
+async function prepareCover(file) {
+  const typeOk = PHOTO_TYPES.includes(file.type) || (!file.type && /\.(jpe?g|png|webp)$/i.test(file.name || ''));
+  if (!typeOk) throw new PhotoError('รองรับเฉพาะไฟล์ JPG, PNG หรือ WebP กรุณาเลือกภาพปกใหม่');
+  if (file.size > PHOTO_MAX_INPUT_BYTES) throw new PhotoError('ไฟล์ใหญ่เกินไป กรุณาเลือกไฟล์ที่เล็กกว่า 40 MB');
+  const source = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.addEventListener('load', resolve, { once: true });
+      img.addEventListener('error', reject, { once: true });
+      img.src = source;
+    }).catch(() => { throw new PhotoError('เปิดภาพนี้ไม่ได้ กรุณาลองไฟล์อื่น'); });
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    if (!w || !h) throw new PhotoError('เปิดภาพนี้ไม่ได้ กรุณาลองไฟล์อื่น');
+    const [large, small] = COVER_SIZES;
+    // The largest part of the picture with the cover's shape, around its middle.
+    const wide = w * large.height > h * large.width;
+    const cropW = wide ? Math.round((h * large.width) / large.height) : w;
+    const cropH = wide ? h : Math.round((w * large.height) / large.width);
+    if (cropW < small.width || cropH < small.height) {
+      throw new PhotoError(`ภาพนี้เล็กเกินไปสำหรับภาพปก (${w} × ${h} พิกเซล) ภาพปกต้องกว้างอย่างน้อย ${small.width} และสูงอย่างน้อย ${small.height} พิกเซล กรุณาเลือกไฟล์ที่ละเอียดกว่านี้`);
+    }
+    const notes = [];
+    if (cropW < large.width) {
+      notes.push(`ภาพที่เลือกมีความละเอียดต่ำกว่าภาพปกขนาดใหญ่ (${large.width} × ${large.height} พิกเซล) ภาพปกบนเว็บอาจไม่คมชัด ถ้ามีไฟล์ที่ละเอียดกว่านี้ ควรใช้ไฟล์นั้น`);
+    }
+    const cut = 1 - (cropW * cropH) / (w * h);
+    if (cut > COVER_CROP_NOTE) {
+      notes.push(`ระบบตัดขอบ${wide ? 'ซ้ายและขวา' : 'บนและล่าง'}ของภาพออกราว ${Math.round(cut * 100)}% ให้ได้สัดส่วนของปก กรุณาตรวจว่าชื่อวารสารและข้อความบนปกยังครบ`);
+    }
+    const bigCanvas = drawScaled(img, Math.floor((w - cropW) / 2), Math.floor((h - cropH) / 2), cropW, cropH, large.width, large.height);
+    const smallCanvas = drawScaled(bigCanvas, 0, 0, large.width, large.height, small.width, small.height);
+    const big = await jpegUnder(bigCanvas, COVER_MAX_BYTES);
+    try {
+      return { big, small: await jpegUnder(smallCanvas, COVER_MAX_BYTES), notes };
+    } catch (err) {
+      URL.revokeObjectURL(big.url);
+      throw err;
+    }
+  } finally {
+    URL.revokeObjectURL(source);
+  }
+}
+
+/** A canvas of width × height filled white (a transparent PNG or WebP turns white, not black). */
+function whiteCanvas(width, height) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new PhotoError('เบราว์เซอร์นี้ย่อภาพไม่ได้ กรุณาลองเบราว์เซอร์อื่น');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  return canvas;
+}
+
+/**
+ * Part (sx, sy, sw, sh) of an image or canvas drawn at width × height. A picture more than twice
+ * that size is halved step by step first: one large step loses detail in some browsers.
+ */
+function drawScaled(source, sx, sy, sw, sh, width, height) {
+  let from = source;
+  let rect = [sx, sy, sw, sh];
+  while (rect[2] > width * 2 && rect[3] > height * 2) {
+    const step = whiteCanvas(Math.round(rect[2] / 2), Math.round(rect[3] / 2));
+    step.getContext('2d').drawImage(from, ...rect, 0, 0, step.width, step.height);
+    from = step;
+    rect = [0, 0, step.width, step.height];
+  }
+  const canvas = whiteCanvas(width, height);
+  canvas.getContext('2d').drawImage(from, ...rect, 0, 0, width, height);
+  return canvas;
+}
+
+/** The canvas as a JPEG of at most maxBytes, at the best quality of COVER_QUALITIES that fits. */
+async function jpegUnder(canvas, maxBytes) {
+  for (const quality of COVER_QUALITIES) {
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+    if (!blob) throw new PhotoError('เบราว์เซอร์นี้สร้างไฟล์ภาพไม่ได้ กรุณาลองเบราว์เซอร์อื่น');
+    if (blob.size <= maxBytes) {
+      return { blob, url: URL.createObjectURL(blob), width: canvas.width, height: canvas.height, size: blob.size };
+    }
+  }
+  throw new PhotoError(`ภาพปกนี้ยังใหญ่เกิน ${fmtNum(maxBytes / 1024)} KB แม้ลดความละเอียดแล้ว กรุณาเลือกภาพอื่น`);
+}
+
+/** Frees the preview URLs of a prepared cover. */
+function revokeCover(cover) {
+  URL.revokeObjectURL(cover.big.url);
+  URL.revokeObjectURL(cover.small.url);
+}
+
+/** A cover saved in this visit shows from memory: the site has it only after it redeploys. */
+function keepLocalCover(id, cover) {
+  const old = state.localCovers.get(id);
+  if (old && old !== cover) revokeCover(old);
+  state.localCovers.set(id, cover);
+}
+
+function dropLocalCover(id) {
+  const old = state.localCovers.get(id);
+  if (old) revokeCover(old);
+  state.localCovers.delete(id);
+}
+
+/** The `cover` of a club journal save: both files in standard base64 (readCovers in src/app.js). */
+async function coverBody(cover) {
+  const [big, small] = await Promise.all([blobToBase64(cover.big.blob), blobToBase64(cover.small.blob)]);
+  return { [COVER_SIZES[0].key]: big, [COVER_SIZES[1].key]: small };
+}
+
+/**
+ * The cover of a club journal issue in its form (DESIGN.md §11.1): the cover it has, a picker,
+ * and the two files made from the picked image (prepareCover) with what to check in them. The
+ * cover is sent with the save (FormView.save), so the issue and its cover change in one commit.
+ * A new issue needs one; an edit keeps its cover unless another is picked.
+ */
+class CoverField {
+  constructor(view, staged) {
+    this.view = view;
+    this.staged = staged || null; // the prepared cover waiting for the save
+    this.preparing = false;
+  }
+
+  hasStaged() { return Boolean(this.staged); }
+
+  /** Hands the waiting cover to a redrawn form. */
+  takeStaged() {
+    const staged = this.staged;
+    this.staged = null;
+    return staged;
+  }
+
+  /** The form is gone: a cover it neither saved nor handed on is not needed any more. */
+  release() {
+    if (this.staged) revokeCover(this.staged);
+    this.staged = null;
+  }
+
+  /** The field, registered as the form's control `key` (its errors show here). */
+  build(key, spec) {
+    const isCreate = this.view.isCreate;
+    const labelId = uid('cover');
+    const hintId = uid('hint');
+    this.errEl = el('p', { class: 'field-error', id: uid('err'), hidden: true });
+    this.fileInput = el('input', { type: 'file', id: 'cover-file', class: 'file-input', accept: PHOTO_TYPES.join(','), 'aria-describedby': hintId });
+    this.fileInput.addEventListener('change', () => this.onPick());
+    this.body = el('div', { class: 'cover-body' });
+    const hint = 'ใช้ไฟล์ JPG, PNG หรือ WebP ของหน้าปกทั้งหน้า ระบบจะตัดขอบให้ได้สัดส่วนของปก แล้วย่อเป็น 2 ขนาด (906 × 1280 และ 453 × 640 พิกเซล ไม่เกิน 300 KB ต่อไฟล์) ภาพปกจะบันทึกพร้อมข้อมูลฉบับเมื่อกด “บันทึก”';
+    this.wrap = el('div', { class: 'field cover-field', role: 'group', 'aria-labelledby': labelId },
+      el('p', { class: 'label', id: labelId }, spec.label, isCreate ? el('span', { class: 'req', text: ' (จำเป็น)' }) : null),
+      el('p', { class: 'hint', id: hintId, text: isCreate ? hint : `${hint} ถ้าไม่เลือกภาพใหม่ ภาพปกเดิมจะยังอยู่` }),
+      this.errEl,
+      this.body);
+    this.target = { getLabel: () => spec.label, inputs: [this.fileInput], errEl: this.errEl, wrap: this.wrap, describedBy: [hintId], focusEl: this.fileInput };
+    this.view.controls[key] = { key, spec, kind: 'cover', target: this.target, get: () => (this.staged ? 'new' : '') };
+    this.render();
+    return this.wrap;
+  }
+
+  render() {
+    const item = this.view.item;
+    const figures = [];
+    if (item) {
+      // The cover it has. One saved in this visit shows from memory: the site needs a few minutes.
+      const local = state.localCovers.get(item.id);
+      const src = local ? local.small.url : safeHttpUrl(item.coverUrl);
+      const caption = el('figcaption', { class: 'photo-caption', text: local ? 'ภาพปกปัจจุบัน (บนเว็บไซต์จะเปลี่ยนภายในราว 2–10 นาที)' : 'ภาพปกปัจจุบัน' });
+      const frame = el('div', { class: 'cover-frame' });
+      if (src) {
+        const img = el('img', { src, alt: `ภาพปกปัจจุบันของ${KINDS['club-journal'].nameOf(item)}`, width: 453, height: 640 });
+        img.addEventListener('error', () => {
+          img.replaceWith(lotus());
+          caption.textContent = 'ภาพปกปัจจุบัน (ยังแสดงจากเว็บไซต์ไม่ได้ในขณะนี้)';
+        }, { once: true });
+        frame.append(img);
+      } else {
+        frame.append(lotus());
+      }
+      figures.push(el('figure', { class: 'cover-figure' }, frame, caption));
+    }
+    if (this.staged) {
+      const { small } = this.staged;
+      figures.push(el('figure', { class: 'cover-figure is-new' },
+        el('div', { class: 'cover-frame' }, el('img', { src: small.url, alt: 'ภาพปกที่เลือกไว้', width: small.width, height: small.height })),
+        el('figcaption', { class: 'photo-caption cover-new', text: item ? 'ภาพปกใหม่ (ยังไม่ได้บันทึก)' : 'ภาพปกที่เลือกไว้ (ยังไม่ได้บันทึก)' })));
+    } else if (!item) {
+      figures.push(el('figure', { class: 'cover-figure' },
+        el('div', { class: 'cover-frame' }, lotus()),
+        el('figcaption', { class: 'photo-caption', text: 'ยังไม่ได้เลือกภาพปก' })));
+    }
+    const parts = [el('div', { class: 'cover-layout' }, figures)];
+    if (this.staged) {
+      const { big, small, notes } = this.staged;
+      parts.push(el('p', { class: 'cover-files', text: `ไฟล์ที่จะบันทึก: ${big.width} × ${big.height} พิกเซล (ประมาณ ${kilobytes(big.size)} KB) และ ${small.width} × ${small.height} พิกเซล (ประมาณ ${kilobytes(small.size)} KB)` }));
+      if (notes.length) {
+        parts.push(el('ul', { class: 'cover-notes', role: 'list' },
+          notes.map((note) => el('li', { class: 'cover-note' }, icon('alert'), el('span', { text: note })))));
+      }
+    }
+    const pickLabel = el('label', { for: 'cover-file', class: 'btn btn-secondary file-label' },
+      this.preparing
+        ? [el('span', { class: 'spinner', 'aria-hidden': 'true' }), el('span', { text: 'กำลังเตรียมภาพปก…' })]
+        : [icon('image'), el('span', { text: item || this.staged ? 'เลือกภาพปกใหม่' : 'เลือกภาพปก' })]);
+    let discard = null;
+    if (this.staged && !this.preparing) {
+      discard = el('button', { type: 'button', class: 'btn btn-ghost' }, 'ไม่ใช้ภาพนี้');
+      discard.addEventListener('click', () => this.discard());
+    }
+    parts.push(el('div', { class: 'photo-actions' }, this.fileInput, pickLabel, discard));
+    this.body.replaceChildren(...parts);
+  }
+
+  async onPick() {
+    const file = this.fileInput.files && this.fileInput.files[0];
+    if (!file || this.preparing) return;
+    if (state.writing) {
+      // The save on its way sends the cover it started with.
+      this.fileInput.value = '';
+      toast(BUSY_MESSAGE, { kind: 'info' });
+      return;
+    }
+    this.preparing = true;
+    this.view.clearTargetError(this.target);
+    this.render();
+    this.fileInput.focus({ preventScroll: true });
+    announce('กำลังเตรียมภาพปก');
+    let result = null;
+    let problem = null;
+    try {
+      result = await prepareCover(file);
+    } catch (err) {
+      problem = err instanceof PhotoError ? err.message : 'เปิดภาพนี้ไม่ได้ กรุณาลองไฟล์อื่น';
+      if (!(err instanceof PhotoError)) console.error(err);
+    }
+    this.preparing = false;
+    this.fileInput.value = ''; // so picking the same file again prepares it again
+    if (this.view.disposed) {
+      if (result) revokeCover(result);
+      return;
+    }
+    if (result) {
+      if (this.staged) revokeCover(this.staged);
+      this.staged = result;
+    }
+    this.render();
+    this.fileInput.focus({ preventScroll: true });
+    if (problem) {
+      this.view.setTargetError(this.target, problem);
+      this.wrap.scrollIntoView({ block: 'nearest' });
+      announce(problem, true);
+    } else {
+      this.wrap.scrollIntoView({ block: 'nearest' });
+      announce(result.notes.length
+        ? `เตรียมภาพปกเรียบร้อย มีข้อควรตรวจ ${result.notes.length} ข้อ กรุณาตรวจดูภาพก่อนกดบันทึก`
+        : 'เตรียมภาพปกเรียบร้อย กรุณาตรวจดูภาพก่อนกดบันทึก');
+    }
+  }
+
+  discard() {
+    if (this.staged) revokeCover(this.staged);
+    this.staged = null;
+    this.render();
+    this.fileInput.focus();
+    announce('ยกเลิกภาพปกที่เลือกแล้ว');
   }
 }
 

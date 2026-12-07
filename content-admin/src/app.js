@@ -19,12 +19,13 @@
 // A write runs under ctx.waitUntil, so the commit and its audit entry finish even when
 // the editor's connection drops meanwhile; a save sent again whose result is already
 // stored answers 200 with commitUrl null instead of 409 (DESIGN.md §6).
+// An issue of the club's journal is saved with its two cover files, in the same commit (§11.1).
 
 import { KINDS, parseContentFile, serializeContentFile, entryHash, orderKeys } from './codec.js';
 import { articleHtmlToText, paragraphsToText } from './text.js';
 import {
-  validateAcademic, validateActivity, validateArticle, validateId, validateJournal, validateMedia, validateTeacher,
-  validateTeaching,
+  validateAcademic, validateActivity, validateArticle, validateClubJournal, validateId, validateJournal, validateMedia,
+  validateTeacher, validateTeaching,
 } from './validate.js';
 import { createRepoClient, GitHubError } from './github.js';
 import { createAccessVerifier, normalizeTeamDomain, parseEditorEmails } from './auth.js';
@@ -48,6 +49,8 @@ const WRITE_METHODS = new Set(['POST', 'PUT', 'DELETE']);
 // far below 1,000,000. A save is largest when every field is at its maximum in Thai (3 bytes a
 // character in UTF-8) and every link is 2,000 characters of Thai: about 401 KB for a teacher
 // (30 source links) and 452 KB for a journal (60 related and other links), the largest kind.
+// A save of the club's journal carries its two covers (at most 2 × 307,200 bytes, 819,200
+// characters of base64), so it has the photo limit: about 826 KB at its largest.
 // test/kinds.test.mjs builds such a save for every kind and checks that it fits with room to spare.
 export const PHOTO_BODY_LIMIT = 1000000;
 export const WRITE_BODY_LIMIT = 600000;
@@ -57,7 +60,7 @@ const HISTORY_DEFAULT = 50;
 const HISTORY_MAX = 100;
 
 // Longest id per kind, for the Thai message (the rule itself is validateId, DESIGN.md §7).
-const ID_MAX = { teachers: 60, academic: 80, journals: 60, media: 80, activities: 80, articles: 80, teachings: 60 };
+const ID_MAX = { teachers: 60, academic: 80, journals: 60, media: 80, activities: 80, articles: 80, teachings: 60, 'club-journal': 20 };
 const HASH_PATTERN = /^[0-9a-f]{32}$/i;
 
 // Photos (DESIGN.md §11). Only a plain relative path inside the teachers' photo
@@ -65,6 +68,18 @@ const HASH_PATTERN = /^[0-9a-f]{32}$/i;
 const PHOTO_DIR = 'assets/images/teachers/';
 const PHOTO_FILE = /^assets\/images\/teachers\/(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)*[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const RIGHTS_NOTE_MAX = 300;
+
+// The club journal's covers (DESIGN.md §11.1): two JPEGs per issue, at the names the site builds
+// from the issue's id (js/journals.js coverSrc). They come in the issue's save ({ cover }), are
+// committed with it, and are deleted with it. The editor UI makes both sizes from one picked image.
+const COVER_DIR = 'assets/images/journals/';
+const COVER_SIZES = Object.freeze([
+  Object.freeze({ key: 'image906', width: 906, height: 1280 }),
+  Object.freeze({ key: 'image453', width: 453, height: 640 }),
+]);
+/** Each cover file at most 300 KB after decoding. */
+export const COVER_MAX_BYTES = 307200;
+const coverPath = (id, width) => `${COVER_DIR}${id}-${width}.jpg`;
 
 // The fields a client may send (TeacherInput, AcademicInput, …). Everything else in the body is
 // ignored, so `image`, `featured`, `src` and unknown keys stay server-owned. `sample` is an input
@@ -80,6 +95,8 @@ const INPUT_KEYS = {
   activities: ['title', 'date', 'endDate', 'time', 'location', 'description', 'status', 'link', 'sample'],
   articles: ['title', 'topic', 'tags', 'author', 'teacher', 'source', 'sources', 'date', 'excerpt', 'bodyText', 'sample'],
   teachings: ['pali', 'thai', 'source', 'topic'],
+  // volume and number are read on create only: they make the id (validateClubJournal).
+  'club-journal': ['volume', 'number', 'year', 'months', 'scene', 'link'],
 };
 
 // Stored keys that come from those inputs (bioText -> bio, teachingText -> teaching).
@@ -92,6 +109,7 @@ const INPUT_STORED_KEYS = {
   activities: new Set(INPUT_KEYS.activities),
   articles: new Set(['title', 'topic', 'tags', 'author', 'teacher', 'source', 'sources', 'date', 'excerpt', 'body', 'sample']),
   teachings: new Set(INPUT_KEYS.teachings),
+  'club-journal': new Set(INPUT_KEYS['club-journal']),
 };
 
 // What a new entry gets for the stored keys that are not inputs (photos), and `sample` false: a
@@ -105,9 +123,10 @@ const CREATE_FIXED = {
 
 // Where a new entry goes in its file, and so in the admin's list. The site lists academic articles,
 // media and the home page's teachings in file order (the home page shows the first three
-// teachings), so a new one goes first. It sorts articles and activities by date itself; a new one
-// goes first in the file all the same, so the admin lists it on top. Teachers and journals go last.
-const NEW_FIRST = new Set(['academic', 'media', 'activities', 'articles', 'teachings']);
+// teachings), so a new one goes first. It sorts articles, activities and the club's journal
+// itself; a new one goes first in the file all the same (the club journal's file lists the newest
+// issue first). Teachers and journals go last.
+const NEW_FIRST = new Set(['academic', 'media', 'activities', 'articles', 'teachings', 'club-journal']);
 
 const VALIDATORS = {
   teachers: validateTeacher,
@@ -117,6 +136,7 @@ const VALIDATORS = {
   activities: validateActivity,
   articles: validateArticle,
   teachings: validateTeaching,
+  'club-journal': validateClubJournal,
 };
 
 // Thai commit subjects. The message is "[content-admin] <subject>: <id>".
@@ -138,6 +158,7 @@ const COMMIT_SUBJECTS = {
   activities: { create: 'เพิ่มกิจกรรม', update: 'แก้ไขกิจกรรม', delete: 'ลบกิจกรรม' },
   articles: { create: 'เพิ่มบทความธรรมะ', update: 'แก้ไขบทความธรรมะ', delete: 'ลบบทความธรรมะ' },
   teachings: { create: 'เพิ่มพุทธพจน์', update: 'แก้ไขพุทธพจน์', delete: 'ลบพุทธพจน์' },
+  'club-journal': { create: 'เพิ่มวารสารของชมรม', update: 'แก้ไขวารสารของชมรม', delete: 'ลบวารสารของชมรม' },
 };
 
 // Thai messages for request-level `fields` (field content rules live in validate.js).
@@ -147,6 +168,12 @@ const FIELD_MESSAGES = {
   item: 'ไม่พบข้อมูลที่จะบันทึก',
   rightsConfirmed: 'กรุณายืนยันว่าชมรมมีสิทธิ์ใช้รูปนี้',
   rightsNote: 'ที่มาของรูปต้องยาวไม่เกิน 300 ตัวอักษร',
+  coverRequired: 'กรุณาเลือกภาพปก',
+  cover: 'ข้อมูลภาพปกไม่ถูกต้อง กรุณาเลือกภาพปกใหม่',
+  coverSize: (width, height, message) => `ภาพปกขนาด ${width} × ${height} พิกเซล: ${message}`,
+  coverDimensions: 'ขนาดภาพไม่ตรง กรุณาเลือกภาพปกใหม่',
+  // An issue's link to a file of the site that the repository does not have.
+  linkMissing: 'ไม่พบไฟล์นี้ในเว็บไซต์ กรุณาตรวจที่อยู่ไฟล์ หรือแจ้งผู้ดูแลระบบให้นำไฟล์ขึ้นเว็บไซต์ก่อน',
 };
 
 /** Thrown inside a commit's apply() when the change would leave the file as it is. */
@@ -305,6 +332,50 @@ async function removablePhoto(existsAt, image, remaining) {
   return (await existsAt(image)) ? image : null;
 }
 
+/**
+ * The covers of a club journal save: [{ path, base64, blobSha }] for both sizes, null when the
+ * save sends none (an update that keeps the covers), or a 400 `invalid` with `fields.cover`. A new
+ * issue needs them. Each is a JPEG of exactly its size, at most COVER_MAX_BYTES.
+ */
+async function readCovers(cover, id, isCreate) {
+  if (cover === undefined || cover === null) {
+    if (isCreate) throw invalid({ cover: FIELD_MESSAGES.coverRequired });
+    return null;
+  }
+  if (!isPlainObject(cover)) throw invalid({ cover: FIELD_MESSAGES.cover });
+  const files = [];
+  for (const { key, width, height } of COVER_SIZES) {
+    const upload = parseImageUpload(cover[key], { maxBytes: COVER_MAX_BYTES });
+    if (!upload.ok) throw invalid({ cover: FIELD_MESSAGES.coverSize(width, height, upload.message) });
+    if (upload.width !== width || upload.height !== height) {
+      throw invalid({ cover: FIELD_MESSAGES.coverSize(width, height, FIELD_MESSAGES.coverDimensions) });
+    }
+    files.push({ path: coverPath(id, width), base64: upload.base64, blobSha: await gitBlobSha(upload.bytes) });
+  }
+  return files;
+}
+
+/** The git blob id of `bytes` (SHA-1 of "blob <length>\0" and the bytes), as GitHub lists it. */
+async function gitBlobSha(bytes) {
+  const head = new TextEncoder().encode(`blob ${bytes.length}\0`);
+  const data = new Uint8Array(head.length + bytes.length);
+  data.set(head);
+  data.set(bytes, head.length);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-1', data));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** True when every cover file of `covers` (or none) is at the head exactly as sent. */
+async function coversStored(covers, shaAt) {
+  for (const file of covers || []) if ((await shaAt(file.path)) !== file.blobSha) return false;
+  return true;
+}
+
+/** True for an issue link to a file of this site (assets/…), not an https link. */
+function isSiteFileLink(link) {
+  return typeof link === 'string' && link !== '' && !/^[a-z][a-z0-9+.-]*:/i.test(link);
+}
+
 function htmlToText(html) {
   if (typeof html !== 'string' || html === '') return { text: '', hasMarkup: false };
   const parts = paragraphsToText(html);
@@ -432,6 +503,12 @@ export function createApp({ env = {}, fetchImpl, now = () => Date.now(), verifie
     return { ...rest, hash: await entryHash(entry), bodyText: parts.text, bodyHasMarkup: parts.hasMarkup };
   }
 
+  /** ClubJournalView: every stored field plus hash and the small cover's URL on the site. */
+  async function clubJournalView(entry) {
+    const coverUrl = validateId(entry.id, 'club-journal') ? `${config.siteUrl}/${coverPath(entry.id, 453)}` : null;
+    return { ...entry, hash: await entryHash(entry), coverUrl };
+  }
+
   const VIEWS = {
     teachers: teacherView,
     academic: academicView,
@@ -440,6 +517,7 @@ export function createApp({ env = {}, fetchImpl, now = () => Date.now(), verifie
     activities: activityView,
     articles: articleView,
     teachings: academicView,
+    'club-journal': clubJournalView,
   };
 
   function toView(kind, entry) {
@@ -581,7 +659,8 @@ export function createApp({ env = {}, fetchImpl, now = () => Date.now(), verifie
 
     const input = pickInput(kind, item, id, isCreate);
     const action = isCreate ? 'create' : 'update';
-    const outcome = await commit(kind, action, id, async ({ readAt }) => {
+    const covers = kind === 'club-journal' ? await readCovers(body.cover, id, isCreate) : null;
+    const outcome = await commit(kind, action, id, async ({ readAt, existsAt, shaAt }) => {
       const { header, items } = await readEntriesAt(readAt, kind);
       const { index, existing } = findEntry(items, id);
       const problem = await concurrencyProblem(existing, { isCreate, baseHash });
@@ -601,13 +680,23 @@ export function createApp({ env = {}, fetchImpl, now = () => Date.now(), verifie
         throw invalid(checked && checked.fields ? checked.fields : {});
       }
       const entry = finalizeEntry(kind, checked.value, base, !base, id);
-      if (existing && JSON.stringify(entry) === JSON.stringify(existing)) throw new Unchanged(existing);
+      // Covers sent with it change nothing either when they are stored exactly so (same git blob ids).
+      if (existing && JSON.stringify(entry) === JSON.stringify(existing) && (await coversStored(covers, shaAt))) {
+        throw new Unchanged(existing);
+      }
       if (problem) throw new ApiError(problem);
+      // A link to a file of the site must name one that is there (a link kept as stored is not checked).
+      if (kind === 'club-journal' && isSiteFileLink(entry.link) && !(existing && existing.link === entry.link)
+        && !(await existsAt(entry.link))) {
+        throw invalid({ link: FIELD_MESSAGES.linkMissing });
+      }
       const next = items.slice();
       if (!isCreate) next[index] = entry;
       else if (NEW_FIRST.has(kind)) next.unshift(entry); // see NEW_FIRST
       else next.push(entry);
-      return { files: [contentFile(kind, header, next)], result: entry };
+      const files = [contentFile(kind, header, next)];
+      for (const file of covers || []) files.push({ path: file.path, base64: file.base64 });
+      return { files, result: entry };
     });
 
     if (outcome.unchanged) {
@@ -631,6 +720,13 @@ export function createApp({ env = {}, fetchImpl, now = () => Date.now(), verifie
         // No orphan photo stays online (DESIGN.md §11).
         const photo = await removablePhoto(existsAt, existing.image, next);
         if (photo) files.push({ path: photo, delete: true });
+      }
+      if (kind === 'club-journal') {
+        // The issue's covers go with it (DESIGN.md §11.1); the id passed validateId.
+        for (const { width } of COVER_SIZES) {
+          const path = coverPath(id, width);
+          if (await existsAt(path)) files.push({ path, delete: true });
+        }
       }
       return { files, result: null };
     });
@@ -785,7 +881,9 @@ export function createApp({ env = {}, fetchImpl, now = () => Date.now(), verifie
       const route = matchRoute(request.method, url.pathname);
       let bytes = null;
       if (isWrite) {
-        const limit = route && route.name === 'photo' ? PHOTO_BODY_LIMIT : WRITE_BODY_LIMIT;
+        // A photo, and a save of the club's journal with its covers, may be larger than other saves.
+        const withImages = route && (route.name === 'photo' || (route.name === 'put' && route.kind === 'club-journal'));
+        const limit = withImages ? PHOTO_BODY_LIMIT : WRITE_BODY_LIMIT;
         bytes = await readBodyLimited(request, limit);
         await checkRateLimit(email);
       }

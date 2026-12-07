@@ -25,7 +25,11 @@
  *                                  therefore cannot be deleted from the admin (LINKED_ENTRIES);
  *   - sitePathProblem(text)        a link to a page of this site ("academic.html#jmcr-9-3-836");
  *   - youtubeIdOf(text)            the video id in a YouTube link (or a bare id);
- *   - ARTICLE_TOPICS               the topics of content/articles.js (content/site.js `topics`).
+ *   - ARTICLE_TOPICS               the topics of content/articles.js (content/site.js `topics`);
+ *   - the club's own journal (content/club-journal.js): CLUB_JOURNAL_MONTHS and
+ *     CLUB_JOURNAL_LIMITS, clubJournalId(volume, number) (the id, which names the cover files),
+ *     buddhistYearProblem(year), assetPathProblem(text) (a file of this site under assets/) and
+ *     issueLinkProblem(text) (an issue's link: https, or such a file).
  * Plain ES2022 with no DOM, Node or Workers APIs: the UI loads this file as /rules.js and the
  * Worker bundles it. No lookbehind assertions: Safari before 16.4 cannot parse them, and the UI
  * must still load there. Never write a real or realistic secret into this file or its tests:
@@ -44,6 +48,9 @@ export const RULE_MESSAGES = Object.freeze({
   idReserved: 'รหัสนี้ตรงกับชื่อที่หน้าเว็บใช้อยู่แล้ว กรุณาตั้งรหัสอื่น',
   sitePath: 'ใส่ลิงก์เต็มที่ขึ้นต้นด้วย https:// หรือชื่อหน้าในเว็บไซต์ชมรม เช่น academic.html#jmcr-9-3-836',
   sitePage: 'ไม่พบหน้านี้ในเว็บไซต์ชมรม กรุณาตรวจชื่อหน้า เช่น academic.html#jmcr-9-3-836',
+  assetPath: 'ใส่ลิงก์เต็มที่ขึ้นต้นด้วย https:// หรือที่อยู่ไฟล์ในเว็บไซต์ที่ขึ้นต้นด้วย assets/ เช่น assets/journals/y2-n2.pdf (ชื่อไฟล์ใช้ได้เฉพาะ a–z ตัวเลข จุด ขีดกลาง และขีดล่าง)',
+  year: 'กรุณาใส่ปี พ.ศ. ที่พิมพ์บนปก เป็นตัวเลข 4 หลัก เช่น 2570',
+  yearCE: 'ปีนี้น่าจะเป็นปี ค.ศ. กรุณาใส่ปี พ.ศ. ที่พิมพ์บนปก (บวก 543) เช่น ค.ศ. 2027 คือ พ.ศ. 2570',
 });
 
 /**
@@ -70,6 +77,59 @@ export function sitePathProblem(text, { anyPage = false } = {}) {
   const m = SITE_PATH.exec(String(text ?? ''));
   if (!m) return RULE_MESSAGES.sitePath;
   return anyPage || SITE_PAGES.includes(m[1]) ? null : RULE_MESSAGES.sitePage;
+}
+
+// A file of this site: folders and a name of letters, digits, ".", "_" and "-" under assets/ (the
+// site's deploy publishes that folder), ending in an extension. No part starts with a dot, so ".."
+// is impossible.
+const ASSET_PATH = /^assets\/(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)*[A-Za-z0-9][A-Za-z0-9._-]*\.[A-Za-z0-9]{1,8}$/;
+const ASSET_PATH_MAX = 300;
+
+/**
+ * A link to a file of this site, as content/club-journal.js `link` may hold one
+ * ("assets/journals/y2-n2.pdf"). Null when it is one, else the Thai message. Whether the file is
+ * there is the Worker's check (it looks at the repository).
+ */
+export function assetPathProblem(text) {
+  const s = String(text ?? '');
+  return s.length <= ASSET_PATH_MAX && ASSET_PATH.test(s) ? null : RULE_MESSAGES.assetPath;
+}
+
+/**
+ * `link` of an issue of the club's journal: an https link (urlProblem), or a file of this site
+ * under assets/ (assetPathProblem). Null when it is one, else the Thai message.
+ */
+export function issueLinkProblem(text) {
+  const s = String(text ?? '');
+  return /^[a-z][a-z0-9+.-]*:/i.test(s) ? urlProblem(s) : assetPathProblem(s);
+}
+
+/*
+ * The club's own journal (content/club-journal.js, shown on journals.html): a quarterly, four
+ * issues a year. An issue's id is made from its volume (ปีที่) and number (ฉบับที่), and names
+ * its two cover files, assets/images/journals/<id>-906.jpg and <id>-453.jpg.
+ */
+
+/** The periods an issue covers, as the covers print them (the site shows any dash as "–"). */
+export const CLUB_JOURNAL_MONTHS = Object.freeze(['มกราคม–มีนาคม', 'เมษายน–มิถุนายน', 'กรกฎาคม–กันยายน', 'ตุลาคม–ธันวาคม']);
+
+/** volume 1–999, number 1–4, and a Buddhist-era year from 2500 to 2700. */
+export const CLUB_JOURNAL_LIMITS = Object.freeze({ volumeMax: 999, numberMax: 4, yearMin: 2500, yearMax: 2700 });
+
+/** The id of the issue of `volume` (ปีที่) and `number` (ฉบับที่), for example "y2-n1". */
+export function clubJournalId(volume, number) {
+  return `y${volume}-n${number}`;
+}
+
+/**
+ * The Thai message for a year that is not a Buddhist-era year from 2500 to 2700 (one that looks
+ * like a Christian-era year gets its own), or null. `year` is a number.
+ */
+export function buddhistYearProblem(year) {
+  const { yearMin, yearMax } = CLUB_JOURNAL_LIMITS;
+  if (Number.isInteger(year) && year >= yearMin && year <= yearMax) return null;
+  if (Number.isInteger(year) && year >= 1900 && year <= 2200) return RULE_MESSAGES.yearCE;
+  return RULE_MESSAGES.year;
 }
 
 /**

@@ -17,7 +17,7 @@ export const RETENTION_MS = 365 * 24 * 60 * 60 * 1000;
 /** At most this many old entries are deleted per append. */
 export const PRUNE_BATCH = 100;
 
-const KINDS = new Set(['teachers', 'academic', 'journals', 'media', 'activities', 'articles', 'teachings']);
+const KINDS = new Set(['teachers', 'academic', 'journals', 'media', 'activities', 'articles', 'teachings', 'club-journal']);
 const ACTIONS = new Set(['create', 'update', 'delete', 'photo', 'photo-delete']);
 const PAGE_SIZE = 256;
 

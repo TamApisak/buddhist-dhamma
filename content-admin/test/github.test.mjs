@@ -428,6 +428,24 @@ describe('commitChanges', () => {
     assert.equal(gh.readBytes(photo), null);
   });
 
+  test('shaAt gives the git blob id from the folder listing, without downloading the file', async () => {
+    const cover = 'assets/images/journals/y2-n1-906.jpg';
+    const bytes = new Uint8Array(3000).fill(9);
+    const { gh, repo } = setup({ files: { [TEACHERS]: LONG_TEXT, [cover]: bytes } });
+    const seen = {};
+    await repo.commitChanges({
+      message: 'm',
+      apply: async ({ shaAt }) => {
+        for (const path of [cover, 'assets/images/journals/none.jpg', 'assets/images/nothing-here/x.jpg']) seen[path] = await shaAt(path);
+        await assert.rejects(shaAt('../x'), TypeError);
+        return { files: [{ path: cover, delete: true }] };
+      },
+    });
+    assert.deepEqual(Object.values(seen), [gitBlobSha(bytes), null, null]);
+    const reads = gh.requests().filter((r) => r.method === 'GET').map((r) => r.relPath);
+    assert.ok(!reads.includes(`/contents/${cover}`) && !reads.some((path) => path.startsWith('/git/blobs/')), reads.join(', '));
+  });
+
   test('ConflictError, ValidationError and FormatError from apply propagate at once and are never retried', async () => {
     for (const make of [() => new ConflictError('conflict'), () => new ConflictError('exists'), () => new ConflictError('gone'),
       () => new ValidationError({ name: 'กรุณากรอกชื่อ' }), () => new FormatError('hand edited')]) {

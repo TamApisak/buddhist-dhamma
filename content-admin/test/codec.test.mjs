@@ -26,6 +26,7 @@ test('KINDS names the content files and their globals', () => {
     activities: { path: 'content/activities.js', global: 'ACTIVITIES' },
     articles: { path: 'content/articles.js', global: 'ARTICLES' },
     teachings: { path: 'content/teachings.js', global: 'TEACHINGS' },
+    'club-journal': { path: 'content/club-journal.js', global: 'CLUB_JOURNAL' },
   });
   assert.ok(Object.isFrozen(KINDS) && Object.values(KINDS).every((k) => Object.isFrozen(k)));
   assert.deepEqual(Object.keys(KEY_ORDER), Object.keys(KINDS), 'every kind has a canonical key order');
@@ -40,6 +41,8 @@ test('KEY_ORDER is the canonical order from the design', () => {
     'id', 'type', 'title', 'titleEn', 'authors', 'journal', 'volume', 'issue', 'issueMonths', 'pages',
     'published', 'issn', 'keywords', 'summary', 'url', 'pdf', 'rights',
   ]);
+  // The order of content/club-journal.js as it was written by hand (2a230bb).
+  assert.deepEqual(KEY_ORDER['club-journal'], ['id', 'volume', 'number', 'year', 'months', 'scene', 'link']);
 });
 
 test('serializeContentFile follows the formula exactly', () => {

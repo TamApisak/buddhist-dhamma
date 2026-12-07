@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Format tool for the content files the admin edits (KINDS in src/codec.js, DESIGN.md §8):
- * content/teachers.js, academic.js, journals.js, media.js, activities.js, articles.js, teachings.js.
+ * content/teachers.js, academic.js, journals.js, media.js, activities.js, articles.js, teachings.js,
+ * club-journal.js.
  *
  *   node content-admin/tools/content-format.mjs check
  *       Parses every file with the codec (src/codec.js). Exits 1 (FAIL) only when a file cannot
@@ -33,8 +34,8 @@ import vm from 'node:vm';
 import { FormatError, KINDS, parseContentFile, serializeContentFile } from '../src/codec.js';
 import { articleHtmlToText, paragraphsToText } from '../src/text.js';
 import {
-  validateAcademic, validateActivity, validateArticle, validateId, validateJournal, validateMedia, validateTeacher,
-  validateTeaching,
+  validateAcademic, validateActivity, validateArticle, validateClubJournal, validateId, validateJournal, validateMedia,
+  validateTeacher, validateTeaching,
 } from '../src/validate.js';
 
 /** The admin's validator for each content file, by its global name. */
@@ -46,6 +47,7 @@ const VALIDATORS = Object.freeze({
   ACTIVITIES: validateActivity,
   ARTICLES: validateArticle,
   TEACHINGS: validateTeaching,
+  CLUB_JOURNAL: validateClubJournal,
 });
 
 export const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));

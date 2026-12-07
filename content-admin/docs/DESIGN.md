@@ -17,21 +17,24 @@ Revised on 6 Dec 2026 after a review of those kinds: an article body checked by 
 compared as it is read back (`articleBodyCheck`, `articleCanonicalText`; §7, §9, §13), a mark alone on its line,
 numbered lists past 999, stored HTML whose text would build other HTML, the extra radio option only where the Worker
 keeps the value (§7, §13), stored choices read as the form sends them, and numbers too large to save back (§8).
+Revised on 7 Dec 2026: the club's own journal (`content/club-journal.js`) as an eighth kind, each issue saved with its
+two cover files in one commit (§1, §5–§8, §10, §11.1, §12–§16).
 
 ## 1. Goal
 
 Club editors keep the site's content lists up to date without a developer:
 - teacher biographies, in `content/teachers.js` (`window.TEACHERS`), with photos under `assets/images/teachers/`;
 - academic articles, in `content/academic.js` (`window.ACADEMIC`);
+- the club's own quarterly journal, in `content/club-journal.js` (`window.CLUB_JOURNAL`, page journals.html), with two
+  cover files per issue under `assets/images/journals/` (§11.1);
 - academic journals, in `content/journals.js` (`window.JOURNALS`, page journals.html);
 - Dhamma media (YouTube talks), in `content/media.js` (`window.MEDIA`, media.html);
 - activities, in `content/activities.js` (`window.ACTIVITIES`, activities.html);
 - Dhamma articles, in `content/articles.js` (`window.ARTICLES`, dhamma.html and article.html);
 - the Buddha's words on the home page, in `content/teachings.js` (`window.TEACHINGS`).
 
-Pages whose text lives in their HTML (about.html, kammathan.html, contact.html), the site settings in
-`content/site.js` and the club's own journal in `content/club-journal.js` (its issues and covers on journals.html,
-edited by hand: README §3.7.1) are not edited here (§16).
+Pages whose text lives in their HTML (about.html, kammathan.html, contact.html) and the site settings in
+`content/site.js` are not edited here (§16).
 
 These are the user's requirements and decisions:
 - Editors log in with their email address and receive a one-time code by email. There is no password.
@@ -66,7 +69,9 @@ GitHub TamApisak/buddhist-dhamma (main) --push--> existing Pages workflow --> ht
 
 ## 3. Layout and build ownership
 
-Everything lives in `content-admin/`. The exceptions are the seven converted content files,
+Everything lives in `content-admin/`. The exceptions are the eight content files (seven converted by
+`content-format.mjs convert`; `content/club-journal.js` was JSON from the start and took the admin lines into its
+header on 7 Dec 2026),
 `.github/workflows/deploy-content-admin.yml`, the step "Check the content files the admin edits" in the site's
 `.github/workflows/deploy-pages.yml` (§15), and the display fixes in `js/main.js` and `index.html` (§2).
 
@@ -75,7 +80,7 @@ Everything lives in `content-admin/`. The exceptions are the seven converted con
 | `src/codec.js`, `src/text.js`, `src/validate.js`, `src/github.js` | core-data |
 | `dev/fake-github.mjs` | core-data |
 | `tools/content-format.mjs` and the conversion of the content files (§8 `KINDS`) | core-data |
-| `test/codec.test.mjs`, `test/text.test.mjs`, `test/validate.test.mjs`, `test/github.test.mjs`, `test/content-files.test.mjs`, `test/kinds.test.mjs` | core-data |
+| `test/codec.test.mjs`, `test/text.test.mjs`, `test/validate.test.mjs`, `test/github.test.mjs`, `test/content-files.test.mjs`, `test/kinds.test.mjs`, `test/club-journal.test.mjs` | core-data |
 | `src/index.js`, `src/app.js`, `src/auth.js`, `src/http.js`, `src/image.js`, `src/audit.js`, `src/audit-do.js` | core-app |
 | `dev/dev-access.mjs`, `dev/fake-audit.mjs` | core-app |
 | `test/auth.test.mjs`, `test/image.test.mjs`, `test/audit.test.mjs`, `test/api.test.mjs` | core-app |
@@ -142,8 +147,9 @@ gets 503 `not_configured`. The UI page shows a Thai explanation.
    - if `Origin` is present, it must equal `https://<request host>`; in dev, the request's own origin;
    - if `Sec-Fetch-Site` is present, it must be `same-origin`;
    - any other request gets 403 `csrf`.
-4. Body limit: 1,000,000 bytes for `POST …/photo` (`PHOTO_BODY_LIMIT`) and 600,000 bytes for other writes
-   (`WRITE_BODY_LIMIT`), else 413 `too_large`. Read the body with a limit, and do not trust `Content-Length` alone.
+4. Body limit: 1,000,000 bytes for `POST …/photo` and for `PUT /api/club-journal/:id`, which carries the issue's two
+   covers (`PHOTO_BODY_LIMIT`), and 600,000 bytes for other writes (`WRITE_BODY_LIMIT`), else 413 `too_large`. Read
+   the body with a limit, and do not trust `Content-Length` alone.
    - A save is largest when every field is at its maximum in Thai (3 bytes a character in UTF-8), every list is full
      and every link is 2,000 characters of Thai: about 401 KB for a teacher (30 source links) and about 452 KB for a
      journal, the largest kind (30 related articles, 30 links, and `url`, `currentUrl` and `archiveUrl`).
@@ -153,7 +159,9 @@ gets 503 `not_configured`. The UI page shows a Thai explanation.
      (U+3000) and every other field full, that save is about 285 KB, which the test checks too. A character that JSON
      writes as a 6-byte escape (a control character such as a vertical tab, which the Worker reads as a space or
      drops) takes a save closer to the limit; past it, the answer is 413 as for any other. A 512,000-byte photo is
-     682,668 characters of base64, about 684 KB with the rest of its body.
+     682,668 characters of base64, about 684 KB with the rest of its body. A club journal save is largest with both
+     covers at 307,200 bytes (819,200 characters of base64 together) and every field at its maximum: about 826 KB,
+     which `test/club-journal.test.mjs` checks is under 90 percent of `PHOTO_BODY_LIMIT`.
 5. Rate limit: at most 60 writes per email in a rolling hour, counted by the audit log. Beyond that, 429
    `rate_limited`.
 6. Route:
@@ -194,9 +202,10 @@ All bodies are JSON. `hash` is the entry hash from §8. Every write that changes
 | `GET /api/academic` | | `{ items: [AcademicView] }` | |
 | `PUT /api/academic/:id` | `{ baseHash, item: AcademicInput }` | `{ item: AcademicView, commitUrl, created }` | a new article goes first |
 | `DELETE /api/academic/:id` | `{ baseHash }` | `{ commitUrl }` | |
-| `GET /api/<kind>` | | `{ items: [View] }` | `<kind>`: journals, media, activities, articles, teachings |
-| `PUT /api/<kind>/:id` | `{ baseHash, item: Input }` | `{ item: View, commitUrl, created }` | new media, activities, articles and teachings go first; a new journal goes last |
-| `DELETE /api/<kind>/:id` | `{ baseHash }` | `{ commitUrl }` | |
+| `GET /api/<kind>` | | `{ items: [View] }` | `<kind>`: journals, media, activities, articles, teachings, club-journal |
+| `PUT /api/<kind>/:id` | `{ baseHash, item: Input }` | `{ item: View, commitUrl, created }` | new media, activities, articles, teachings and club journal issues go first; a new journal goes last |
+| `PUT /api/club-journal/:id` | `{ baseHash, item: ClubJournalInput, cover: { image906, image453 } }` | as above | `cover` is required on create and may be left out on update (§11.1) |
+| `DELETE /api/<kind>/:id` | `{ baseHash }` | `{ commitUrl }` | a club journal issue's covers are deleted in the same commit |
 | `GET /api/history?limit=50` | | `{ items: [{ at, email, kind, id, action, commitUrl }] }` | newest first, limit at most 100 |
 
 - `:id` must pass the id rule (§7), or the request gets 400 `invalid`.
@@ -219,6 +228,8 @@ All bodies are JSON. `hash` is the entry hash from §8. Every write that changes
   create as a create); when that result is exactly the stored entry, the answer is 200 with `commitUrl: null`
   (`created: false`) and nothing is committed. So the same save sent again after its answer was lost, by the UI's
   automatic retry or by the editor, never makes a duplicate or a false conflict. A different change still gets 409.
+  A club journal save that sends covers is the stored entry only when both cover files at the head are exactly the
+  ones sent (the same git blob ids, §10), so a new cover with unchanged fields is still a change.
   `DELETE …/photo` on an entry that has no photo is likewise 200 with `commitUrl: null`, whatever the `baseHash`.
 - TeacherView:
   - every stored field except `bio` and `teaching`;
@@ -235,7 +246,9 @@ All bodies are JSON. `hash` is the entry hash from §8. Every write that changes
 - The other kinds' views are every stored field plus `hash`, except:
   - JournalView: each `related` item is `{ title, link }`, where `link` is its stored `href` or `url`;
   - ActivityView: a stored `status: null` (worked out from the dates) is shown as `"auto"`;
-  - ArticleView: `body` is replaced by `bodyText` and `bodyHasMarkup` (§9).
+  - ArticleView: `body` is replaced by `bodyText` and `bodyHasMarkup` (§9);
+  - ClubJournalView: plus `coverUrl`, the small cover on the site (`SITE_URL + '/assets/images/journals/<id>-453.jpg'`),
+    or null for an id that fails the id rule.
 - JournalInput: `id`, `name`, `nameEn`, `office`, `issn`, `frequency`, `field`, `tci`, `language`, `scope`,
   `related[{title,link}]`, `links[{label,url}]`, `url`, `currentUrl`, `archiveUrl`, `checked`.
 - MediaInput: `id`, `type`, `title`, `speaker`, `duration`, `recorded`, `source`, `description`, `youtubeId` (a YouTube
@@ -247,6 +260,11 @@ All bodies are JSON. `hash` is the entry hash from §8. Every write that changes
   `bodyText`, `sample`. `image` and `featured` are not inputs. A new article gets `image: null`, `featured: false` and
   `sample: false`.
 - TeachingInput: `id`, `pali`, `thai`, `source`, `topic`.
+- ClubJournalInput: `volume` and `number`, read on create only: they make the id, `y<volume>-n<number>`, which the
+  path's `:id` must be (`item.id`, as for every kind, is left out or equals `:id`); an update ignores both and keeps
+  the stored values, which name the cover files.
+  Then `year`, `months`, `scene` and `link`. The save's `cover` holds the two covers as base64 JPEGs, `image906`
+  (906 × 1280) and `image453` (453 × 640), each at most 307,200 bytes (§11.1).
 - A new entry is never a sample: `CREATE_FIXED` in `src/app.js` sets `sample: false` on create, whatever the input
   says.
 
@@ -274,7 +292,11 @@ Error codes and their Thai messages (the server sends these):
 
 `fields` for `invalid` maps each field name to its Thai message, such as `{ "name": "กรุณากรอกชื่อ" }`. A list item is
 named `sources.2.url`. A journal's related link is named `related.2.link`, the form's field, whether it is stored as
-`url` or `href`.
+`url` or `href`. A club journal save's covers are named `cover`: "กรุณาเลือกภาพปก" for a new issue without them,
+"ข้อมูลภาพปกไม่ถูกต้อง กรุณาเลือกภาพปกใหม่" when `cover` is not an object, and "ภาพปกขนาด 906 × 1280 พิกเซล: " (or
+453 × 640) followed by the image check's message (§11, with "รูปภาพต้องมีขนาดไม่เกิน 300 KB" as its size limit) or by
+"ขนาดภาพไม่ตรง กรุณาเลือกภาพปกใหม่". A new or changed `link` to a file of the site that is not in the repository at the
+commit's head gets `fields.link`: "ไม่พบไฟล์นี้ในเว็บไซต์ กรุณาตรวจที่อยู่ไฟล์ หรือแจ้งผู้ดูแลระบบให้นำไฟล์ขึ้นเว็บไซต์ก่อน".
 
 ## 7. Data rules (`src/validate.js`)
 
@@ -463,9 +485,27 @@ Dhamma article limits (`validateArticle`):
 Teaching limits (`validateTeaching`): `pali` and `thai` (at most 1,000 each) and `source` (at most 300) are required;
 `topic` at most 60.
 
-Ids: 3–60 characters for journals and teachings, 3–80 for media, activities and articles.
+Club journal rules (`validateClubJournal`; the shared parts are in `public/rules.js`):
+- `volume` (ปีที่) and `number` (ฉบับที่), on create only: whole numbers, 1–999 and 1–4 (`CLUB_JOURNAL_LIMITS`), Thai
+  digits read as Arabic ones, with "กรุณาใส่ปีที่ของวารสาร เป็นตัวเลข 1–999" and "กรุณาใส่ฉบับที่ เป็นตัวเลข 1–4". They
+  make the id, `clubJournalId(volume, number)` = `y<volume>-n<number>`; a path `:id` that differs gets `fields.id`
+  "รหัสฉบับไม่ตรงกับปีที่และฉบับที่ กรุณาโหลดหน้าใหม่". An update does not read them: they name the cover files, so a wrong
+  volume or number is fixed by deleting the issue and adding it again.
+- `year`: a Buddhist-era year from 2500 to 2700 (`buddhistYearProblem`), "กรุณาใส่ปี พ.ศ. ที่พิมพ์บนปก เป็นตัวเลข 4 หลัก
+  เช่น 2570"; a number from 1900 to 2200 is probably a Christian-era year and gets "ปีนี้น่าจะเป็นปี ค.ศ. …" instead.
+- `months`: one of `CLUB_JOURNAL_MONTHS`, the four quarters as the covers print them ("มกราคม–มีนาคม" …), required
+  ("กรุณาเลือกช่วงเดือนที่พิมพ์บนปก"); a stored value written another way stays while it is sent back unchanged, like the
+  other choice fields.
+- `scene`: required, at most 300 characters ("กรุณาบรรยายภาพบนปก").
+- `link`: optional (a new issue stores `""` for none); an https link (`urlProblem`) or a file of this site under
+  `assets/` (`assetPathProblem`: folders and a name of letters, digits, `.`, `_` and `-`, with an extension, at most
+  300 characters; no part starts with a dot), free of secrets. A link kept exactly as stored is not checked again.
+  That such a file is in the repository is checked by `src/app.js` at the commit's head (§6).
 
-`validateTeacher(input, { existing, isCreate, id })`, `validateAcademic(...)` and the five above return one of:
+Ids: 3–60 characters for journals and teachings, 3–80 for media, activities and articles, and at most 20 for the club
+journal, whose id is made as above.
+
+`validateTeacher(input, { existing, isCreate, id })`, `validateAcademic(...)` and the six above return one of:
 - `{ ok: true, value }`, where `value` is the full entry to store, merged onto `existing`;
 - `{ ok: false, fields }`.
 
@@ -507,11 +547,12 @@ window.TEACHERS = [
   - Activities: id, title, date, endDate, time, location, description, status, image, link, sample.
   - Articles: id, title, topic, tags, author, teacher, source, sources, date, excerpt, image, featured, sample, body.
   - Teachings: id, pali, thai, source, topic.
+  - Club journal: id, volume, number, year, months, scene, link.
   Existing entries keep their key order. Only new entries are ordered.
 - `KINDS` maps each kind to its file and global: teachers (`content/teachers.js`, `TEACHERS`), academic
   (`content/academic.js`, `ACADEMIC`), journals (`content/journals.js`, `JOURNALS`), media (`content/media.js`,
-  `MEDIA`), activities (`content/activities.js`, `ACTIVITIES`), articles (`content/articles.js`, `ARTICLES`) and
-  teachings (`content/teachings.js`, `TEACHINGS`).
+  `MEDIA`), activities (`content/activities.js`, `ACTIVITIES`), articles (`content/articles.js`, `ARTICLES`),
+  teachings (`content/teachings.js`, `TEACHINGS`) and club-journal (`content/club-journal.js`, `CLUB_JOURNAL`).
 
 One-time conversion (`tools/content-format.mjs convert`):
 - Evaluate the current file in a `node:vm` context that has only `window = {}`.
@@ -704,11 +745,14 @@ The factory is `createRepoClient({ token, owner, repo, branch, fetchImpl = fetch
 - `commitChanges({ message, apply, maxAttempts = 4 })` returns `{ commitSha, commitUrl, result }`. Each attempt runs:
   1. `GET /repos/{o}/{r}/git/ref/heads/{branch}`, giving headSha;
   2. `GET /repos/{o}/{r}/git/commits/{headSha}`, giving baseTreeSha;
-  3. `plan = await apply({ readAt, existsAt })`;
+  3. `plan = await apply({ readAt, existsAt, shaAt })`;
      - `readAt(path)` calls `GET /contents/{path}?ref={headSha}`;
      - for text it returns `{ text, blobSha }`, with `{ bytes }` for binary on request, or null;
      - `existsAt(path)` says whether a file is there from its folder's listing (`GET /contents/{folder}?ref=`), without
-       downloading it (used before deleting a photo: GitHub refuses to delete a missing path);
+       downloading it (used before deleting a photo or a cover: GitHub refuses to delete a missing path, and for a
+       club journal link to a file of the site);
+     - `shaAt(path)` gives the file's git blob sha from the same listing, or null (used to see whether covers sent
+       again are stored exactly so, §6);
      - plan is `{ files: [{ path, text } | { path, base64 } | { path, delete: true }], result }`;
   4. for each base64 file, `POST /git/blobs` with `{ content, encoding: 'base64' }`;
   5. `POST /git/trees` with `{ base_tree, tree: [...] }`:
@@ -796,6 +840,36 @@ The factory is `createRepoClient({ token, owner, repo, branch, fetchImpl = fetch
   hand-added file of several MB is replaced or deleted like any other.
 - Deleting a teacher or the photo deletes the file in the same commit, so no orphan photo stays online.
 
+### 11.1 Club journal covers
+
+Each issue of the club's journal has two covers, at the names the site builds from its id (`js/journals.js`):
+`assets/images/journals/<id>-906.jpg` (906 × 1280) and `<id>-453.jpg` (453 × 640). Unlike a teacher's photo they are
+not a separate action: they travel in the issue's own save and are committed with it.
+- Client side (`prepareCover` in `public/app.js`):
+  - the editor picks a JPEG, PNG or WebP of the whole front cover, at most 40 MB;
+  - the largest part of the picture with the cover's shape (906:1280) around its middle is kept. A part smaller than
+    453 × 640 is refused ("ภาพนี้เล็กเกินไปสำหรับภาพปก …"). A part smaller than 906 × 1280 gets a note that the cover
+    may not look sharp, and a crop of more than 3 percent of the picture a note naming the sides cut and asking the
+    editor to check that the title and text of the cover are whole;
+  - it is drawn on a white canvas at 906 × 1280, halving step by step first while it is more than twice that size,
+    and the 453 × 640 cover is drawn from that canvas;
+  - each is exported as JPEG at quality 0.9, then 0.85 and down to 0.55 until it is at most 307,200 bytes (300 KB);
+    a cover still larger is refused;
+  - the save sends both as base64 in `cover: { image906, image453 }` (§6). The form shows the two files' sizes before
+    the save.
+- Server side (`readCovers` in `src/app.js`):
+  - each file goes through `parseImageUpload` (§11: strict base64, JPEG only, the frame header) with a cap of 307,200
+    bytes, and must be exactly its size;
+  - a new issue needs both; an update without `cover` keeps the stored covers;
+  - the commit writes the content file and both covers (§10). A cover that replaces another keeps the file name, so
+    a browser or the CDN may show the old cover for up to 10 minutes, as for any change (§1);
+  - a save sent again with the same covers is unchanged only when both files at the head have the git blob ids of
+    the files sent (`shaAt`, §6), so a lost answer never commits twice;
+  - deleting an issue deletes both covers in the same commit, each one that the folder listing shows.
+- After a save, the editor UI keeps the saved cover in the page (`state.localCovers`) and shows it in the list and the
+  form until the page is reloaded, because the site has it only after it redeploys.
+- The audit log has one `create` or `update` entry per save, covers or not.
+
 ## 12. Audit log and rate limit
 
 `src/audit.js` holds `class AuditCore`, which is pure and tested in Node. Its constructor is
@@ -820,7 +894,8 @@ The other files:
 
 In use:
 - The app gets the stub with `env.AUDIT.get(env.AUDIT.idFromName('main'))`.
-- `action` is one of `create`, `update`, `delete`, `photo`, `photo-delete`.
+- `kind` is one of the eight kinds of §8 (`KINDS` in `src/audit.js`), and `action` one of `create`, `update`,
+  `delete`, `photo`, `photo-delete`.
 - An audit failure after a successful commit is logged. It does not turn the save into an error.
 
 ## 13. Editor UI (`public/`)
@@ -833,17 +908,23 @@ General:
 Screens:
 - **Header:** "ระบบผู้ดูแลเนื้อหา", the club name, the signed-in email, "ดูเว็บไซต์" (SITE_URL), and "ออกจากระบบ"
   (`/cdn-cgi/access/logout`).
-- **Tabs:** ครูบาอาจารย์ / บทความวิชาการ / วารสารวิชาการ / สื่อธรรมะ / กิจกรรม / บทความธรรมะ / พุทธพจน์ / ประวัติการแก้ไข
-  (two rows of four equal columns, one row of all eight from 1100 px).
+- **Tabs:** ครูบาอาจารย์ / บทความวิชาการ / วารสารชมรม / วารสารวิชาการ / สื่อธรรมะ / กิจกรรม / บทความธรรมะ / พุทธพจน์ /
+  ประวัติการแก้ไข (three rows of three equal columns, one row of all nine from 1100 px, each label on one line).
 - **List:** a card per entry, with its name or title, a status badge (มีประวัติแล้ว / รอประวัติ), a photo
   thumbnail, and "แก้ไข". A primary "+ เพิ่มครูบาอาจารย์" / "+ เพิ่มบทความ" button.
   - The other kinds share one card (`entryCard`): the name or title, a short line of details, a "ตัวอย่าง" badge for
     an entry with `sample: true`, and "แก้ไข". Each kind's form is declared in `public/app.js` (`KINDS` and its
-    field specs); field types include a YouTube link (`youtube`), a site-or-https link (`sitelink`) and an article
-    body (`article`). Optional spec keys: `requiredIf(item)` adds "(จำเป็น)" to the label for the entries it holds
-    for (`validate()` has the rule itself), and `onlyIf(item)` shows and sends the field only for those entries.
-  - A list is in file order (§6). Each tab has an intro line; the Dhamma articles tab's says that the site orders
-    articles by publication date, newest first: "บทความในคลังธรรมะ และบทความล่าสุดบนหน้าแรก
+    field specs); field types include a YouTube link (`youtube`), a site-or-https link (`sitelink`), an article
+    body (`article`), an https-or-`assets/` link (`issuelink`) and a cover (`cover`, §11.1). Optional spec keys:
+    `requiredIf(item)` adds "(จำเป็น)" to the label for the entries it holds for (`validate()` has the rule itself),
+    `onlyIf(item)` shows and sends the field only for those entries, `fixed` shows a saved entry's value as plain text
+    that is not sent, and `problem(n)` gives an `int` field the message for a number it does not allow. A form section
+    may have a `note`, one text for a new entry and one for a saved one.
+  - The club journal's cards (`coverCard`) show the small cover (the site's, or the one just saved, §11.1),
+    "ปีที่ X ฉบับที่ Y", the months and the year, and the badge "ฉบับล่าสุด" on the first card.
+  - A list is in file order (§6), except the club journal's: newest issue first by volume, then number
+    (`listOrder`), as the site picks its latest issue. Each tab has an intro line; the Dhamma articles tab's says
+    that the site orders articles by publication date, newest first: "บทความในคลังธรรมะ และบทความล่าสุดบนหน้าแรก
     หน้าเว็บเรียงบทความตามวันที่เผยแพร่ ใหม่สุดก่อน".
 - **Form:** labelled fields with hints, from the labels in §13.1.
   - Repeatable rows have add and remove buttons: works, disciples, sources, authors, keywords.
@@ -883,7 +964,9 @@ Screens:
     `spellcheck="false"` and `lang="en"`, so a phone neither capitalizes nor corrects them.
   - On a saved entry the id is shown read-only, with the hint "รหัสนี้ใช้ในลิงก์ของหน้าเว็บ จึงเปลี่ยนไม่ได้" for teachers,
     academic articles, journals and Dhamma articles, whose id is part of a page link, and "รหัสนี้ใช้อ้างอิงรายการในระบบ
-    จึงเปลี่ยนไม่ได้" for media, activities and teachings.
+    จึงเปลี่ยนไม่ได้" for media, activities and teachings. The club journal has no id field: a new issue's id is made
+    from its ปีที่ and ฉบับที่ (`idOf`), which a saved issue shows as plain text (`fixed`) under the section note
+    "ปีที่และฉบับที่เปลี่ยนไม่ได้ เพราะใช้เป็นรหัสของฉบับและชื่อไฟล์ภาพปก ถ้าใส่ผิด ให้ลบฉบับนี้แล้วเพิ่มใหม่".
   - Save, cancel, and a delete with a confirm dialog that names the entry. For an entry a fixed page of the site links
     to (`linkedFrom`, §6), the delete panel has no button and says instead: "รายการนี้ลบจากระบบนี้ไม่ได้
     เพราะ`<where>`ลิงก์มาที่รายการนี้ ถ้าต้องการลบ กรุณาแจ้งผู้ดูแลระบบให้แก้ลิงก์นั้นก่อน", where `<where>` is the place
@@ -891,9 +974,18 @@ Screens:
   - A guard for unsaved changes (beforeunload, and when leaving the form).
 - **Photo:** the current photo, a file picker, the rights tick, the optional source note, "อัปโหลดรูป", and "ลบรูป".
   The photo actions are available only for a saved entry.
+- **Cover** (club journal, `CoverField`): a field of the form, saved by its "บันทึก" (§11.1). It shows the current
+  cover ("ภาพปกปัจจุบัน"), a picker ("เลือกภาพปก", or "เลือกภาพปกใหม่" once there is a cover), and while one is being
+  prepared a spinner "กำลังเตรียมภาพปก…". A prepared cover shows beside the current one, outlined, as "ภาพปกใหม่
+  (ยังไม่ได้บันทึก)" ("ภาพปกที่เลือกไว้ (ยังไม่ได้บันทึก)" on a new issue), with the sizes of the two files, the notes of
+  §11.1 and "ไม่ใช้ภาพนี้". It counts as an unsaved change; a save while it is being prepared is stopped with
+  "กำลังเตรียมภาพปก กรุณารอสักครู่แล้วกดบันทึกอีกครั้ง", and a new issue cannot be saved without one ("กรุณาเลือกภาพปก"). The
+  automatic retry sends it again, and it stays through "โหลดข้อมูลล่าสุด": the 409 alert then adds "ภาพปกที่เลือกไว้จะยังอยู่
+  ไม่ต้องเลือกใหม่".
 - **After a save:** a toast "บันทึกแล้ว เว็บไซต์จะอัปเดตภายในราว 2–10 นาที", with a link to the public page
   (`teacher.html?id=<id>` for a compiled teacher, `teachers.html` for a pending one, `academic.html#<id>` for an
-  article, `journals.html#<id>` for a journal, `article.html?id=<id>` for a Dhamma article, `media.html` for media,
+  article, `journals.html#<id>` for a journal, `journals.html#cj-year-<volume>` (that volume's shelf) for a club
+  journal issue, `article.html?id=<id>` for a Dhamma article, `media.html` for media,
   `activities.html` for an activity, and the home page for a teaching). For an activity that activities.html lists as
   past (status `past`, or status `auto` with its last day, `endDate` or else `date`, before today in Thailand), the
   link goes to `activities.html?tab=past`, which opens that page's "กิจกรรมที่ผ่านมา" tab.
@@ -916,6 +1008,9 @@ Screens:
     get the sentence from the status region). Without a box, the toast "โหลดข้อมูลล่าสุดแล้ว" says it.
   - A 409 `exists` on a new entry: "โหลดข้อมูลล่าสุด" opens the existing entry with that id (it may be the editor's own,
     saved a moment ago) with the box of typed differences.
+  - A new club journal issue whose ปีที่ and ฉบับที่ the list already has is refused before it is sent, with
+    "มีวารสารปีที่ X ฉบับที่ Y อยู่แล้ว" at ฉบับที่ (`existsMessage`); the Worker's 409 `exists` shows the same message
+    there, and its alert explains that the issue may be the one just saved (`existsAdvice`).
   - A 401, or a redirect to the Access login, means the session expired: the banner "กรุณาเข้าสู่ระบบใหม่" with a
     reload button. Any later successful answer hides the banner.
   - No answer at all (offline, a dropped connection, a timeout) is not a session problem. A read shows "เชื่อมต่อไม่ได้
@@ -982,6 +1077,18 @@ Articles:
 | pdf | ลิงก์หน้าเปิดอ่าน PDF บนเว็บไซต์ของวารสาร | |
 | rights | ข้อความลิขสิทธิ์ | |
 
+Club journal (sections "ข้อมูลฉบับ", "ภาพปกและคำบรรยาย" and "ลิงก์"):
+
+| Field | Label | Hint or options |
+|---|---|---|
+| volume | ปีที่ | (section note) ใส่ตามที่พิมพ์บนปก ปีที่และฉบับที่ตั้งแล้วเปลี่ยนไม่ได้ เพราะใช้เป็นรหัสของฉบับและชื่อไฟล์ภาพปก |
+| number | ฉบับที่ | |
+| year | ปี พ.ศ. | ตามที่พิมพ์บนปก เช่น 2570 |
+| months | ช่วงเดือน | ตามที่พิมพ์บนปก; มกราคม–มีนาคม / เมษายน–มิถุนายน / กรกฎาคม–กันยายน / ตุลาคม–ธันวาคม |
+| cover | ภาพปก | ใช้ไฟล์ JPG, PNG หรือ WebP ของหน้าปกทั้งหน้า ระบบจะตัดขอบให้ได้สัดส่วนของปก แล้วย่อเป็น 2 ขนาด … |
+| scene | คำบรรยายภาพปก | บรรยายสั้น ๆ ว่าบนปกเป็นภาพอะไร … ใช้อธิบายภาพปกให้ผู้ที่มองไม่เห็นภาพ |
+| link | ลิงก์อ่านฉบับเต็ม (ถ้ามี) | ลิงก์ https:// ของไฟล์ PDF หรือหน้าที่เปิดอ่านฉบับนี้ได้ หรือที่อยู่ไฟล์ในเว็บไซต์ที่ขึ้นต้นด้วย assets/ … |
+
 ## 14. Local development and tests
 
 - `dev/dev-access.mjs` exports `createDevAccess({ teamDomain = 'dev.cloudflareaccess.com', audience = 'dev-aud' })`.
@@ -1006,8 +1113,9 @@ Articles:
   - the real app;
   - dev Access, signing a token for `DEV_EMAIL` (default `editor@example.com`) on every request;
   - `EDITOR_EMAILS = editor@example.com`;
-  - a fake GitHub seeded from the working tree's seven content files (`SEED_PATHS`: teachers, academic, journals,
-    media, activities, articles and teachings), with writes kept in memory only;
+  - a fake GitHub seeded from the working tree's eight content files (`SEED_PATHS`: teachers, academic, journals,
+    media, activities, articles, teachings and club-journal) and the images in `assets/images/teachers/` and
+    `assets/images/journals/` (`IMAGE_DIRS`, so the folder listings of §10 see them), with writes kept in memory only;
   - a fake audit;
   - assets served from `public/`.
   - `DEV_EMAIL=other@example.com` simulates a non-editor. The site URL in dev is `http://localhost:8765`.
@@ -1018,8 +1126,8 @@ Articles:
     several other commits on top (a save, a photo and a delete each report their own commit and audit entry);
     repeated saves; `ctx.waitUntil`; a hand-added photo of several MB; an entry with a secret-looking value stored by
     hand that stays saveable; the photo note's normalization; the markup flags of a `<p>` with attributes.
-  - `test/content-files.test.mjs` checks that each of the seven real content files parses with the codec, that a
-    browser running it sees exactly the parsed data, and that it passes `node --check`; and that
+  - `test/content-files.test.mjs` checks that each of the eight real content files (`KINDS`) parses with the codec,
+    that a browser running it sees exactly the parsed data, and that it passes `node --check`; and that
     `content-format.mjs check` exits 0 with an `OK` line for every file. That is only what the site and the admin
     need to read the files: the admin's deploy workflow runs the tests, and anything a hand edit may leave behind that
     the admin can still read (another layout, an unusual header, an empty list, a source without a link, an invalid
@@ -1055,7 +1163,16 @@ Articles:
     article or journal cannot take an id written out in its page, in the page's script or in js/main.js (§7). And it
     builds the largest valid save of every kind: each must be under 80 percent of `WRITE_BODY_LIMIT`, the teacher
     about 401 KB and the journal, the largest kind, about 452 KB; so must the largest valid save of an article body
-    of 3-byte spaces, about 285 KB (§5).
+    of 3-byte spaces, about 285 KB (§5). (The club journal's counts there without its covers.)
+  - `test/club-journal.test.mjs` covers the club journal on `test/fixtures/club-journal.js`, a copy of 7 Dec 2026:
+    the id and year rules, links (https or a file under `assets/`, a link kept as stored), every field's message as
+    the form shows it, an update that keeps the volume and number, months kept as stored, and every issue saving
+    unchanged; and the API end to end: the list with `coverUrl`, a new issue with both covers in one commit and first
+    in the file, the cover checks (both needed on create, JPEG, exact sizes, 300 KB with exactly 307,200 bytes
+    accepted), an update with and without covers, a save sent again (nothing committed; another in its place gets
+    409), a link to a file that is not there, a delete that takes the covers with it, the body limit of its PUT
+    (`PHOTO_BODY_LIMIT`, while other saves keep theirs), the largest valid save (about 826 KB, under 90 percent of
+    `PHOTO_BODY_LIMIT`, §5), and that a cover's git blob id is the one the folder listing gives (§6).
   - `test/text.test.mjs` (the bio and teaching HTML: escaping, the paragraphs read back, the references a browser
     decodes, and `hasMarkup` for tags, tags a browser reads otherwise and end tags it ends at the same `>` (quotes of
     either kind, a `<` inside an attribute, a line break with an unclosed quote), and plain paragraphs the text form
@@ -1129,7 +1246,7 @@ Articles:
     every deploy. Do it when the workflow is next edited with network access, with a `# vX.Y.Z` comment on each.
 - The site's Pages workflow (`.github/workflows/deploy-pages.yml`) deploys the site on every push to main, and it never
   publishes `content-admin/`. Its step "Check the content files the admin edits" runs
-  `node content-admin/tools/content-format.mjs check` (§8) on all seven content files before the site files are
+  `node content-admin/tools/content-format.mjs check` (§8) on all eight content files before the site files are
   collected: a `FAIL` (a file that cannot be read or parsed) stops the site deploy until the file is fixed; `WARN`
   lines do not.
 - Verify against the current docs before writing:
@@ -1141,9 +1258,9 @@ Articles:
 ## 16. Later, not now
 
 These wait for later:
-- PDF hosting for articles (user decision 5 is still open; today only links);
-- editing the pages whose text lives in their HTML (about.html, kammathan.html, contact.html), `content/site.js`
-  and the club's own journal (`content/club-journal.js`);
+- PDF hosting for articles (user decision 5 is still open; today only links), and uploading the full text of a club
+  journal issue (today its `link` may name a file under `assets/` only once that file is in the repository);
+- editing the pages whose text lives in their HTML (about.html, kammathan.html, contact.html) and `content/site.js`;
 - photos for activities, articles and media posters (their `image`/`poster` stay as stored);
 - reordering entries;
 - a preview before publishing.

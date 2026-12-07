@@ -74,12 +74,12 @@ test('an empty note is left out, a long one is cut to 300, commitSha may be null
 test('append refuses an unknown kind or action', async () => {
   const core = new AuditCore(createMemoryStorage(), clock().now);
   await assert.rejects(core.append(entry({ kind: 'board' })), TypeError);
-  for (const kind of ['journals', 'media', 'activities', 'articles', 'teachings']) await core.append(entry({ kind }));
+  for (const kind of ['journals', 'media', 'activities', 'articles', 'teachings', 'club-journal']) await core.append(entry({ kind }));
   await assert.rejects(core.append(entry({ action: 'publish' })), TypeError);
   for (const action of ['create', 'update', 'delete', 'photo', 'photo-delete']) {
     await core.append(entry({ action }));
   }
-  assert.equal((await core.recent(20)).length, 10);
+  assert.equal((await core.recent(20)).length, 11);
 });
 
 test('recent returns the newest entries first, up to the limit', async () => {
