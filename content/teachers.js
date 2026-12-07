@@ -138,7 +138,7 @@ window.TEACHERS = [
     "name": "หลวงปู่เทสก์ เทสรํสี",
     "temple": "วัดหินหมากเป้ง จังหวัดหนองคาย",
     "status": "pending",
-    "image": null,
+    "image": "assets/images/teachers/luangpu-thet-20261207065136-e9502f.jpg",
     "summary": "ศิษย์ในองค์หลวงปู่มั่น",
     "sources": []
   },
