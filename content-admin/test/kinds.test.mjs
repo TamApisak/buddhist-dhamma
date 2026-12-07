@@ -16,8 +16,8 @@ import { WRITE_BODY_LIMIT, createApp } from '../src/app.js';
 import { KINDS, KEY_ORDER, entryHash, parseContentFile, serializeContentFile } from '../src/codec.js';
 import { articleHtmlToText, articleTextToHtml } from '../src/text.js';
 import {
-  validateAcademic, validateActivity, validateArticle, validateClubJournal, validateJournal, validateMedia, validateTeacher,
-  validateTeaching,
+  validateAcademic, validateActivity, validateArticle, validateClubJournal, validateHomeBanner, validateJournal, validateMedia,
+  validateTeacher, validateTeaching,
 } from '../src/validate.js';
 import {
   ARTICLE_TOPICS, CLUB_JOURNAL_MONTHS, LINKED_ENTRIES, RULE_MESSAGES, SITE_PAGES, URL_MAX, articleBodyCheck, articleBodyKey, articleCanonicalText,
@@ -845,6 +845,9 @@ test('the largest valid save of every kind fits in WRITE_BODY_LIMIT with room to
     'club-journal': [validateClubJournal, 'y999-n4', {
       volume: 999, number: 4, year: 2700, months: CLUB_JOURNAL_MONTHS[3], scene: th(300), link: link(),
     }],
+    // The id is always "banner". The image files come on top of this: that save has
+    // PHOTO_BODY_LIMIT (test/home-banner.test.mjs).
+    'home-banner': [validateHomeBanner, 'banner', { alt: th(600) }],
   };
   assert.deepEqual(Object.keys(LARGEST).sort(), Object.keys(KINDS).sort(), 'every kind');
   const sizes = {};

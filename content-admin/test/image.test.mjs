@@ -92,6 +92,15 @@ test('the frame header is read: at most 1,600 pixels a side, and a JPEG without 
   assert.equal(parseImageUpload(bytesToBase64(fileOf(JPEG_MAGIC, 3000))).message, 'ไฟล์รูปภาพไม่ถูกต้อง กรุณาเลือกรูปใหม่');
 });
 
+test('maxSide: the home page banner\'s large file may be 2,000 pixels wide; the message names the limit', () => {
+  const wide = bytesToBase64(jpegOf(3000, { width: 2000, height: 1000 }));
+  assert.equal(parseImageUpload(wide).ok, false, 'the default stays 1,600');
+  assert.deepEqual(parseImageUpload(wide, { maxSide: 2000 }).ok, true);
+  assert.equal(parseImageUpload(bytesToBase64(jpegOf(3000, { width: 2001, height: 1000 })), { maxSide: 2000 }).message,
+    'รูปภาพกว้างหรือสูงเกิน 2,000 พิกเซล กรุณาเลือกรูปใหม่');
+  assert.equal(parseImageUpload(bytesToBase64(jpegOf(3000, { width: 1000, height: 2001 })), { maxSide: 2000 }).ok, false);
+});
+
 test('jpegDimensions walks the segments: Exif or ICC segments, fill bytes and other frame types', () => {
   const exif = [0xff, 0xe1, 0x00, 0x08, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00]; // APP1 "Exif", 8 bytes
   const icc = [0xff, 0xe2, 0x00, 0x04, 0x00, 0x00]; // APP2, 4 bytes

@@ -29,7 +29,9 @@
  *   - the club's own journal (content/club-journal.js): CLUB_JOURNAL_MONTHS and
  *     CLUB_JOURNAL_LIMITS, clubJournalId(volume, number) (the id, which names the cover files),
  *     buddhistYearProblem(year), assetPathProblem(text) (a file of this site under assets/) and
- *     issueLinkProblem(text) (an issue's link: https, or such a file).
+ *     issueLinkProblem(text) (an issue's link: https, or such a file);
+ *   - the home page banner (content/home-banner.js): HOME_BANNER (its id, the longest alt text,
+ *     its two image files and the heights the large one may have) and bannerSmallHeight(height).
  * Plain ES2022 with no DOM, Node or Workers APIs: the UI loads this file as /rules.js and the
  * Worker bundles it. No lookbehind assertions: Safari before 16.4 cannot parse them, and the UI
  * must still load there. Never write a real or realistic secret into this file or its tests:
@@ -130,6 +132,31 @@ export function buddhistYearProblem(year) {
   if (Number.isInteger(year) && year >= yearMin && year <= yearMax) return null;
   if (Number.isInteger(year) && year >= 1900 && year <= 2200) return RULE_MESSAGES.yearCE;
   return RULE_MESSAGES.year;
+}
+
+/*
+ * The banner on top of the home page (content/home-banner.js, shown by js/home.js): one entry,
+ * always "banner", with two JPEG files of the same shape, assets/images/home/banner-2000.jpg and
+ * banner-1000.jpg, 1.5 to 4 times as wide as high. The editor UI makes both from a picked image,
+ * resized to 2000 px wide and never cropped when its shape is within those bounds; the Worker
+ * checks both (src/app.js readBanner) and stores the large file's size and version with the entry.
+ */
+export const HOME_BANNER = Object.freeze({
+  id: 'banner',
+  altMax: 600,
+  // The large file first: its height is the entry's `height`, and its git blob id gives `v`.
+  files: Object.freeze([
+    Object.freeze({ key: 'image2000', width: 2000, maxBytes: 460800 }),
+    Object.freeze({ key: 'image1000', width: 1000, maxBytes: 184320 }),
+  ]),
+  // The large file's height: 500 px is 4 times narrower than its width, 1333 px 1.5 times.
+  minHeight: 500,
+  maxHeight: 1333,
+});
+
+/** The small banner file's height for a large file `height` px high (half of it, rounded). */
+export function bannerSmallHeight(height) {
+  return Math.round(height / 2);
 }
 
 /**

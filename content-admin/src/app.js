@@ -19,13 +19,14 @@
 // A write runs under ctx.waitUntil, so the commit and its audit entry finish even when
 // the editor's connection drops meanwhile; a save sent again whose result is already
 // stored answers 200 with commitUrl null instead of 409 (DESIGN.md §6).
-// An issue of the club's journal is saved with its two cover files, in the same commit (§11.1).
+// An issue of the club's journal is saved with its two cover files, in the same commit (§11.1),
+// and so is the home page banner with its two image files (§11.2).
 
 import { KINDS, parseContentFile, serializeContentFile, entryHash, orderKeys } from './codec.js';
 import { articleHtmlToText, paragraphsToText } from './text.js';
 import {
-  validateAcademic, validateActivity, validateArticle, validateClubJournal, validateId, validateJournal, validateMedia,
-  validateTeacher, validateTeaching,
+  validateAcademic, validateActivity, validateArticle, validateClubJournal, validateHomeBanner, validateId, validateJournal,
+  validateMedia, validateTeacher, validateTeaching,
 } from './validate.js';
 import { createRepoClient, GitHubError } from './github.js';
 import { createAccessVerifier, normalizeTeamDomain, parseEditorEmails } from './auth.js';
@@ -41,7 +42,7 @@ import {
   parseJsonObject,
 } from './http.js';
 import { parseImageUpload } from './image.js';
-import { cleanLine, linkedFrom } from '../public/rules.js';
+import { HOME_BANNER, bannerSmallHeight, cleanLine, linkedFrom } from '../public/rules.js';
 
 const DEFAULT_SITE_URL = 'https://kammathanclub.com';
 const WRITE_METHODS = new Set(['POST', 'PUT', 'DELETE']);
@@ -50,7 +51,9 @@ const WRITE_METHODS = new Set(['POST', 'PUT', 'DELETE']);
 // character in UTF-8) and every link is 2,000 characters of Thai: about 401 KB for a teacher
 // (30 source links) and 452 KB for a journal (60 related and other links), the largest kind.
 // A save of the club's journal carries its two covers (at most 2 × 307,200 bytes, 819,200
-// characters of base64), so it has the photo limit: about 826 KB at its largest.
+// characters of base64), so it has the photo limit: about 826 KB at its largest. So does a save
+// of the home page banner with its two files (at most 460,800 + 184,320 bytes, 860,160
+// characters of base64): about 862 KB at its largest.
 // test/kinds.test.mjs builds such a save for every kind and checks that it fits with room to spare.
 export const PHOTO_BODY_LIMIT = 1000000;
 export const WRITE_BODY_LIMIT = 600000;
@@ -60,7 +63,10 @@ const HISTORY_DEFAULT = 50;
 const HISTORY_MAX = 100;
 
 // Longest id per kind, for the Thai message (the rule itself is validateId, DESIGN.md §7).
-const ID_MAX = { teachers: 60, academic: 80, journals: 60, media: 80, activities: 80, articles: 80, teachings: 60, 'club-journal': 20 };
+const ID_MAX = {
+  teachers: 60, academic: 80, journals: 60, media: 80, activities: 80, articles: 80, teachings: 60, 'club-journal': 20,
+  'home-banner': 20,
+};
 const HASH_PATTERN = /^[0-9a-f]{32}$/i;
 
 // Photos (DESIGN.md §11). Only a plain relative path inside the teachers' photo
@@ -81,6 +87,16 @@ const COVER_SIZES = Object.freeze([
 export const COVER_MAX_BYTES = 307200;
 const coverPath = (id, width) => `${COVER_DIR}${id}-${width}.jpg`;
 
+// The home page banner (DESIGN.md §11.2): one entry, HOME_BANNER.id, and two JPEGs of the same
+// shape at the names js/home.js builds from its id. They come in the banner's save ({ banner })
+// and are committed with it. The entry stores the large file's width and height and its version
+// `v` (the first 8 characters of its git blob id), which the site adds to the image links (?v=…):
+// a page with the new entry then never gets an older image a browser or cache kept under the same
+// file name. The banner is never deleted, and it has no other id (matchRoute).
+const BANNER_DIR = 'assets/images/home/';
+const bannerPath = (id, width) => `${BANNER_DIR}${id}-${width}.jpg`;
+const BANNER_VERSION = /^[0-9a-f]{8}$/;
+
 // The fields a client may send (TeacherInput, AcademicInput, …). Everything else in the body is
 // ignored, so `image`, `featured`, `src` and unknown keys stay server-owned. `sample` is an input
 // so the club can mark a demo entry as its own; a new entry never is one (CREATE_FIXED).
@@ -97,6 +113,8 @@ const INPUT_KEYS = {
   teachings: ['pali', 'thai', 'source', 'topic'],
   // volume and number are read on create only: they make the id (validateClubJournal).
   'club-journal': ['volume', 'number', 'year', 'months', 'scene', 'link'],
+  // width, height and v come from the banner's image files (readBanner), never from the input.
+  'home-banner': ['alt'],
 };
 
 // Stored keys that come from those inputs (bioText -> bio, teachingText -> teaching).
@@ -110,6 +128,7 @@ const INPUT_STORED_KEYS = {
   articles: new Set(['title', 'topic', 'tags', 'author', 'teacher', 'source', 'sources', 'date', 'excerpt', 'body', 'sample']),
   teachings: new Set(INPUT_KEYS.teachings),
   'club-journal': new Set(INPUT_KEYS['club-journal']),
+  'home-banner': new Set(INPUT_KEYS['home-banner']),
 };
 
 // What a new entry gets for the stored keys that are not inputs (photos), and `sample` false: a
@@ -137,6 +156,7 @@ const VALIDATORS = {
   articles: validateArticle,
   teachings: validateTeaching,
   'club-journal': validateClubJournal,
+  'home-banner': validateHomeBanner,
 };
 
 // Thai commit subjects. The message is "[content-admin] <subject>: <id>".
@@ -159,6 +179,8 @@ const COMMIT_SUBJECTS = {
   articles: { create: 'เพิ่มบทความธรรมะ', update: 'แก้ไขบทความธรรมะ', delete: 'ลบบทความธรรมะ' },
   teachings: { create: 'เพิ่มพุทธพจน์', update: 'แก้ไขพุทธพจน์', delete: 'ลบพุทธพจน์' },
   'club-journal': { create: 'เพิ่มวารสารของชมรม', update: 'แก้ไขวารสารของชมรม', delete: 'ลบวารสารของชมรม' },
+  // The banner is never deleted (matchRoute).
+  'home-banner': { create: 'ตั้งภาพหน้าแรก', update: 'แก้ไขภาพหน้าแรก' },
 };
 
 // Thai messages for request-level `fields` (field content rules live in validate.js).
@@ -172,6 +194,10 @@ const FIELD_MESSAGES = {
   cover: 'ข้อมูลภาพปกไม่ถูกต้อง กรุณาเลือกภาพปกใหม่',
   coverSize: (width, height, message) => `ภาพปกขนาด ${width} × ${height} พิกเซล: ${message}`,
   coverDimensions: 'ขนาดภาพไม่ตรง กรุณาเลือกภาพปกใหม่',
+  bannerRequired: 'กรุณาเลือกภาพแบนเนอร์',
+  banner: 'ข้อมูลภาพแบนเนอร์ไม่ถูกต้อง กรุณาเลือกภาพใหม่',
+  bannerSize: (width, message) => `ภาพแบนเนอร์ขนาดกว้าง ${width.toLocaleString('en-US')} พิกเซล: ${message}`,
+  bannerDimensions: 'ขนาดหรือสัดส่วนของภาพไม่ตรง กรุณาเลือกภาพใหม่',
   // An issue's link to a file of the site that the repository does not have.
   linkMissing: 'ไม่พบไฟล์นี้ในเว็บไซต์ กรุณาตรวจที่อยู่ไฟล์ หรือแจ้งผู้ดูแลระบบให้นำไฟล์ขึ้นเว็บไซต์ก่อน',
 };
@@ -262,6 +288,8 @@ function matchRoute(method, pathname) {
   const kind = section;
   if (parts.length === 1) return method === 'GET' ? { name: 'list', kind } : null;
   if (parts.length === 2) {
+    // The home page banner is one fixed entry: it is saved under HOME_BANNER.id only, never deleted.
+    if (kind === 'home-banner' && (method !== 'PUT' || id !== HOME_BANNER.id)) return null;
     if (method === 'PUT') return { name: 'put', kind, id };
     if (method === 'DELETE') return { name: 'delete', kind, id };
     return null;
@@ -355,6 +383,42 @@ async function readCovers(cover, id, isCreate) {
   return files;
 }
 
+/**
+ * The image files of a banner save (DESIGN.md §11.2): { files, fields }, where files are
+ * [{ path, base64, blobSha }] for the large and the small file and fields are the entry's
+ * { width, height, v } from the large one; null when the save sends none (an update that keeps
+ * the image); or a 400 `invalid` with `fields.banner`. A new banner needs them. Each is a JPEG of
+ * at most its HOME_BANNER.files bytes: the large one 2000 px wide and HOME_BANNER.minHeight to
+ * maxHeight px high, the small one 1000 px wide and half as high (bannerSmallHeight).
+ */
+async function readBanner(banner, id, isCreate) {
+  if (banner === undefined || banner === null) {
+    if (isCreate) throw invalid({ banner: FIELD_MESSAGES.bannerRequired });
+    return null;
+  }
+  if (!isPlainObject(banner)) throw invalid({ banner: FIELD_MESSAGES.banner });
+  const [large, small] = HOME_BANNER.files;
+  // `height` is the small file's (undefined for the large one, which may be any allowed height).
+  const read = (file, height) => {
+    const upload = parseImageUpload(banner[file.key], { maxBytes: file.maxBytes, maxSide: large.width });
+    if (!upload.ok) throw invalid({ banner: FIELD_MESSAGES.bannerSize(file.width, upload.message) });
+    const heightOk = height === undefined
+      ? upload.height >= HOME_BANNER.minHeight && upload.height <= HOME_BANNER.maxHeight
+      : upload.height === height;
+    if (upload.width !== file.width || !heightOk) {
+      throw invalid({ banner: FIELD_MESSAGES.bannerSize(file.width, FIELD_MESSAGES.bannerDimensions) });
+    }
+    return upload;
+  };
+  const big = read(large);
+  const little = read(small, bannerSmallHeight(big.height));
+  const files = [];
+  for (const [file, upload] of [[large, big], [small, little]]) {
+    files.push({ path: bannerPath(id, file.width), base64: upload.base64, blobSha: await gitBlobSha(upload.bytes) });
+  }
+  return { files, fields: { width: big.width, height: big.height, v: files[0].blobSha.slice(0, 8) } };
+}
+
 /** The git blob id of `bytes` (SHA-1 of "blob <length>\0" and the bytes), as GitHub lists it. */
 async function gitBlobSha(bytes) {
   const head = new TextEncoder().encode(`blob ${bytes.length}\0`);
@@ -365,9 +429,9 @@ async function gitBlobSha(bytes) {
   return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** True when every cover file of `covers` (or none) is at the head exactly as sent. */
-async function coversStored(covers, shaAt) {
-  for (const file of covers || []) if ((await shaAt(file.path)) !== file.blobSha) return false;
+/** True when every image file of `images` (covers or a banner's files, or none) is at the head exactly as sent. */
+async function imagesStored(images, shaAt) {
+  for (const file of images || []) if ((await shaAt(file.path)) !== file.blobSha) return false;
   return true;
 }
 
@@ -509,6 +573,20 @@ export function createApp({ env = {}, fetchImpl, now = () => Date.now(), verifie
     return { ...entry, hash: await entryHash(entry), coverUrl };
   }
 
+  /**
+   * HomeBannerView: every stored field plus hash and the small file's URL on the site, with its
+   * version and `admin=1`. The admin may load a new version's link before the site has the new
+   * file (in the 2–10 minutes it redeploys); with `admin=1` it never caches the old image under
+   * the link the home page uses.
+   */
+  async function homeBannerView(entry) {
+    const query = typeof entry.v === 'string' && BANNER_VERSION.test(entry.v) ? `?v=${entry.v}&admin=1` : '?admin=1';
+    const imageUrl = validateId(entry.id, 'home-banner')
+      ? `${config.siteUrl}/${bannerPath(entry.id, HOME_BANNER.files[1].width)}${query}`
+      : null;
+    return { ...entry, hash: await entryHash(entry), imageUrl };
+  }
+
   const VIEWS = {
     teachers: teacherView,
     academic: academicView,
@@ -518,6 +596,7 @@ export function createApp({ env = {}, fetchImpl, now = () => Date.now(), verifie
     articles: articleView,
     teachings: academicView,
     'club-journal': clubJournalView,
+    'home-banner': homeBannerView,
   };
 
   function toView(kind, entry) {
@@ -659,7 +738,10 @@ export function createApp({ env = {}, fetchImpl, now = () => Date.now(), verifie
 
     const input = pickInput(kind, item, id, isCreate);
     const action = isCreate ? 'create' : 'update';
+    // Image files saved with the entry, in the same commit: an issue's covers, or the banner's files.
     const covers = kind === 'club-journal' ? await readCovers(body.cover, id, isCreate) : null;
+    const banner = kind === 'home-banner' ? await readBanner(body.banner, id, isCreate) : null;
+    const images = covers || (banner ? banner.files : null);
     const outcome = await commit(kind, action, id, async ({ readAt, existsAt, shaAt }) => {
       const { header, items } = await readEntriesAt(readAt, kind);
       const { index, existing } = findEntry(items, id);
@@ -679,9 +761,12 @@ export function createApp({ env = {}, fetchImpl, now = () => Date.now(), verifie
         if (problem) throw new ApiError(problem);
         throw invalid(checked && checked.fields ? checked.fields : {});
       }
-      const entry = finalizeEntry(kind, checked.value, base, !base, id);
-      // Covers sent with it change nothing either when they are stored exactly so (same git blob ids).
-      if (existing && JSON.stringify(entry) === JSON.stringify(existing) && (await coversStored(covers, shaAt))) {
+      let entry = finalizeEntry(kind, checked.value, base, !base, id);
+      // A banner's new image gives the entry its size and version (a new entry gets them after alt,
+      // in the canonical order; an existing one keeps its key order).
+      if (banner) entry = { ...entry, ...banner.fields };
+      // Images sent with it change nothing either when they are stored exactly so (same git blob ids).
+      if (existing && JSON.stringify(entry) === JSON.stringify(existing) && (await imagesStored(images, shaAt))) {
         throw new Unchanged(existing);
       }
       if (problem) throw new ApiError(problem);
@@ -695,7 +780,7 @@ export function createApp({ env = {}, fetchImpl, now = () => Date.now(), verifie
       else if (NEW_FIRST.has(kind)) next.unshift(entry); // see NEW_FIRST
       else next.push(entry);
       const files = [contentFile(kind, header, next)];
-      for (const file of covers || []) files.push({ path: file.path, base64: file.base64 });
+      for (const file of images || []) files.push({ path: file.path, base64: file.base64 });
       return { files, result: entry };
     });
 
@@ -881,8 +966,10 @@ export function createApp({ env = {}, fetchImpl, now = () => Date.now(), verifie
       const route = matchRoute(request.method, url.pathname);
       let bytes = null;
       if (isWrite) {
-        // A photo, and a save of the club's journal with its covers, may be larger than other saves.
-        const withImages = route && (route.name === 'photo' || (route.name === 'put' && route.kind === 'club-journal'));
+        // A photo, and a save of the club's journal or the home page banner with its images, may be
+        // larger than other saves.
+        const withImages = route && (route.name === 'photo'
+          || (route.name === 'put' && (route.kind === 'club-journal' || route.kind === 'home-banner')));
         const limit = withImages ? PHOTO_BODY_LIMIT : WRITE_BODY_LIMIT;
         bytes = await readBodyLimited(request, limit);
         await checkRateLimit(email);

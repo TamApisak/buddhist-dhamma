@@ -312,7 +312,9 @@ describe('content-format convert', () => {
       assert.match(run.stdout, /OK {4}content\/teachers\.js \(2 รายการ\)/);
       assert.match(run.stdout, /WARN {2}content\/teachers\.js: the data is valid, but the layout differs/);
       assert.match(run.stdout, /WARN {2}content\/teachers\.js: luangpu-c: the id appears more than once/);
-      assert.match(run.stdout, /WARN ไม่ทำให้การนำเว็บขึ้นหยุด/);
+      // The general line ("อื่น ๆ": the empty banner list writeOtherKinds wrote has a line of its own).
+      assert.match(run.stdout, /WARN อื่น ๆ ไม่ทำให้การนำเว็บขึ้นหยุด/);
+      assert.match(run.stdout, /WARN ของ content\/home-banner\.js ไม่ทำให้การนำเว็บขึ้นหยุด/);
 
       // A header rewritten by hand without the lines about the admin.
       writeFileSync(path.join(root, 'content/teachers.js'), serializeContentFile('/* หัวที่แก้ด้วยมือ */', 'TEACHERS', [pending]));

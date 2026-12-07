@@ -31,7 +31,7 @@
 import { KEY_ORDER, orderKeys } from './codec.js';
 import { articleHtmlToText, articleTextToHtml, paragraphsToText, textToParagraphs } from './text.js';
 import {
-  ARTICLE_TOPICS, CLUB_JOURNAL_LIMITS, CLUB_JOURNAL_MONTHS, URL_MAX, articleBodyCheck, articleStoredText,
+  ARTICLE_TOPICS, CLUB_JOURNAL_LIMITS, CLUB_JOURNAL_MONTHS, HOME_BANNER, URL_MAX, articleBodyCheck, articleStoredText,
   buddhistYearProblem, cleanLine, cleanText, clubJournalId, issueLinkProblem, paragraphsSecretProblem, reservedIdProblem,
   secretProblem, sitePathProblem, urlProblem, youtubeIdOf,
 } from '../public/rules.js';
@@ -50,6 +50,7 @@ export class ValidationError extends Error {
 const ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const ID_MAX = Object.freeze({
   teachers: 60, academic: 80, journals: 60, media: 80, activities: 80, articles: 80, teachings: 60, 'club-journal': 20,
+  'home-banner': 20,
 });
 
 /** true when `id` is a valid id for that kind (a key of KINDS in codec.js). */
@@ -117,6 +118,8 @@ const MSG = Object.freeze({
   clubMonths: 'กรุณาเลือกช่วงเดือนที่พิมพ์บนปก',
   clubScene: 'กรุณาบรรยายภาพบนปก',
   clubId: 'รหัสฉบับไม่ตรงกับปีที่และฉบับที่ กรุณาโหลดหน้าใหม่',
+  bannerAlt: 'กรุณาใส่คำอธิบายภาพ',
+  bannerId: `หน้าแรกมีภาพแบนเนอร์ได้ภาพเดียว รหัสต้องเป็น ${HOME_BANNER.id}`,
 });
 
 // ---------------------------------------------------------------- normalization
@@ -869,5 +872,26 @@ export function validateClubJournal(input, options) {
   const { isCreate = false, id } = options || {};
   const createId = isCreate ? (id !== undefined ? id : isPlainObject(input) ? own(input, 'id') : undefined) : undefined;
   return validateEntry('club-journal', input, options, (c, data, existing) => clubJournalRules(c, data, existing, createId),
+    (entryId) => [['id', entryId]]);
+}
+
+// ---------------------------------------------------------------- the home page banner (ภาพหน้าแรก)
+
+/**
+ * The one entry of content/home-banner.js (DESIGN.md §11.2), whose id is always HOME_BANNER.id:
+ * its alt text is the input. Its width, height and v describe its image files, so they are not
+ * inputs: src/app.js sets them when a new image is saved with the entry, and an update keeps them
+ * as they are stored.
+ */
+function homeBannerRules(c, input, existing, createId) {
+  if (!existing && createId !== HOME_BANNER.id) c.fail('id', MSG.bannerId);
+  lineField(c, input, 'alt', HOME_BANNER.altMax, MSG.bannerAlt, existing);
+}
+
+/** HomeBannerInput -> { ok, value } | { ok: false, fields }. The image files are checked in src/app.js. */
+export function validateHomeBanner(input, options) {
+  const { isCreate = false, id } = options || {};
+  const createId = isCreate ? (id !== undefined ? id : isPlainObject(input) ? own(input, 'id') : undefined) : undefined;
+  return validateEntry('home-banner', input, options, (c, data, existing) => homeBannerRules(c, data, existing, createId),
     (entryId) => [['id', entryId]]);
 }

@@ -194,9 +194,11 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 .hbtn:hover { background: rgba(247, 243, 234, .12); color: #fff; }
 .hbtn .ico { width: 1em; height: 1em; }
 
-/* tabs: three rows of three equal columns (labels may wrap), one row of all nine from 1100px up */
+/* tabs: three rows of three equal columns (labels may wrap) and the history tab across the
+   fourth row; two rows of five from 760px up (ten labels do not fit one row of 1,040px) */
 .tabs { background: var(--ivory-2); border-bottom: 1px solid var(--line); }
 .tabs-inner { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tab[data-section="history"] { grid-column: 1 / -1; }
 .tab {
   display: flex;
   align-items: center;
@@ -218,12 +220,9 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 @media (min-width: 760px) {
   .header-tools { width: auto; flex-direction: row; align-items: center; gap: 1rem; }
   .who { text-align: right; }
+  .tabs-inner { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .tab { padding: .35rem .6rem; font-size: 1rem; }
-}
-@media (min-width: 1100px) {
-  /* all nine in one row, each label on one line (they need about 1,000 of the 1,040 px) */
-  .tabs-inner { display: flex; gap: .25rem; }
-  .tab { flex: 1 1 auto; padding-inline: .4rem; font-size: .95rem; white-space: nowrap; }
+  .tab[data-section="history"] { grid-column: auto; }
 }
 
 /* ---------- session banner (sticks to the top while visible) ---------- */
@@ -701,6 +700,15 @@ textarea.input.ta-14 { min-height: calc(22.4em + 1.1rem + 3px); }
 .cover-notes { list-style: none; margin: .6rem 0 0; padding: 0; display: grid; gap: .45rem; }
 .cover-note { display: flex; align-items: flex-start; gap: .4rem; color: var(--brown-800); font-size: .92rem; font-weight: 600; line-height: 1.6; }
 .cover-note .ico { flex: none; margin-top: .25em; }
+
+/* ---------- home page banner (in the form) ----------
+   The same field as a cover (CoverField): the banner it has and the one picked, one above the
+   other, each at its own shape (never cropped or stretched); an empty frame at 2:1. */
+.banner-field .cover-layout { display: grid; gap: 1rem; }
+.banner-field .cover-figure { width: 100%; max-width: 640px; }
+.banner-field .cover-frame { aspect-ratio: auto; display: block; border-radius: 8px; }
+.banner-field .cover-frame.is-empty { aspect-ratio: 2 / 1; display: grid; }
+.banner-field .cover-frame img { height: auto; object-fit: fill; }
 
 /* the native file input stays focusable but is drawn as the button-like label after it */
 .file-input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); opacity: 0; }

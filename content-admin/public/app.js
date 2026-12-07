@@ -4,8 +4,8 @@
  * Editors keep the site's content lists up to date: teacher biographies (content/teachers.js),
  * academic articles (academic.js), the club's own journal with its covers (club-journal.js),
  * journals (journals.js), Dhamma media (media.js), activities (activities.js), Dhamma articles
- * (articles.js) and the Buddha's words on the home page (teachings.js). Each kind's form is
- * declared in KINDS and its field specs. Every save goes to the Worker's /api (DESIGN.md §6),
+ * (articles.js), the Buddha's words on the home page (teachings.js) and the banner on top of the
+ * home page with its image (home-banner.js). Each kind's form is declared in KINDS and its field specs. Every save goes to the Worker's /api (DESIGN.md §6),
  * which commits to GitHub; the public site redeploys within about 2–10 minutes.
  *
  * Plain ES2022 module: no build step, no dependencies. Two small modules beside it:
@@ -13,8 +13,8 @@
  *                 reserved-id rules, the bio HTML it stores (textToParagraphs, checked by
  *                 paragraphsSecretProblem), the article body check (articleBodyCheck, and
  *                 articleTextLength for the counter), the club journal's rules (its months,
- *                 limits, id, year and link) and the entries a fixed page links to (linkedFrom),
- *                 shared with the Worker (src/validate.js)
+ *                 limits, id, year and link), the home page banner's shape (HOME_BANNER) and the
+ *                 entries a fixed page links to (linkedFrom), shared with the Worker (src/validate.js)
  *   form-diff.js  comparing form values: which fields the editor changed (for the box after
  *                 "โหลดข้อมูลล่าสุด"), and which bio, teaching or article text the Worker keeps
  *                 as it is stored (sameParagraphs, sameArticleBody)
@@ -26,8 +26,9 @@
  *   5. State, data cache and routing (hash routes and the unsaved-change guard)
  *   6. Screens: lists, history, not found, errors
  *   7. The edit form (FormView): fields, repeatable rows, checks, save, delete, conflicts
- *   8. Photos (PhotoPanel): resize in the browser, preview, upload, delete; and the club
- *      journal's covers (CoverField): crop and resize in the browser, sent with the save
+ *   8. Photos (PhotoPanel): resize in the browser, preview, upload, delete; and the images sent
+ *      with a save (CoverField): the club journal's covers (cropped to the cover's shape) and the
+ *      home page banner (resized, kept at its own shape), made in the browser
  *   9. Start-up
  *
  * Rules kept throughout:
@@ -40,8 +41,8 @@
  */
 
 import {
-  ARTICLE_TOPICS, CLUB_JOURNAL_LIMITS, CLUB_JOURNAL_MONTHS, RULE_MESSAGES, articleBodyCheck, articleStoredText,
-  articleTextLength, buddhistYearProblem, cleanLine, cleanText, clubJournalId, issueLinkProblem, linkedFrom,
+  ARTICLE_TOPICS, CLUB_JOURNAL_LIMITS, CLUB_JOURNAL_MONTHS, HOME_BANNER, RULE_MESSAGES, articleBodyCheck, articleStoredText,
+  articleTextLength, bannerSmallHeight, buddhistYearProblem, cleanLine, cleanText, clubJournalId, issueLinkProblem, linkedFrom,
   paragraphsSecretProblem, reservedIdProblem, secretProblem, sitePathProblem, urlProblem, youtubeIdOf,
 } from './rules.js';
 import {
@@ -73,6 +74,9 @@ const COVER_SIZES = Object.freeze([
 const COVER_MAX_BYTES = 307200;
 const COVER_QUALITIES = [0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55];
 const COVER_CROP_NOTE = 0.03;
+// The home page banner's two files (DESIGN.md §11.2) have the shape of HOME_BANNER (public/rules.js).
+// A picked image outside that shape is cut around its middle; a cut of more than this is pointed out.
+const BANNER_CROP_NOTE = 0.005;
 
 /** The server's Thai messages (DESIGN.md §6), used when a response carries none. */
 const MESSAGES = Object.freeze({
@@ -398,6 +402,18 @@ const CLUB_JOURNAL_FIELDS = {
   },
 };
 
+/**
+ * The banner on top of the home page (content/home-banner.js, DESIGN.md §11.2): one entry, edited
+ * on a screen of its own (KINDS 'home-banner', single). Its image is sent with the save (CoverField).
+ */
+const HOME_BANNER_FIELDS = {
+  banner: { type: 'cover', label: 'ภาพแบนเนอร์', requiredMsg: 'กรุณาเลือกภาพแบนเนอร์' },
+  alt: {
+    type: 'longline', max: HOME_BANNER.altMax, rows: 4, label: 'คำอธิบายภาพ', requiredMsg: 'กรุณาใส่คำอธิบายภาพ',
+    hint: 'ใส่ข้อความที่พิมพ์อยู่บนภาพให้ครบ และบอกสั้น ๆ ว่าในภาพมีอะไร ผู้ที่มองไม่เห็นภาพจะได้ยินข้อความนี้แทนภาพ เมื่อเปลี่ยนภาพ อย่าลืมแก้คำอธิบายภาพให้ตรงกับภาพใหม่',
+  },
+};
+
 const joinParts = (parts) => parts.filter(Boolean).map(String).join(' · ');
 const sampleBadge = (item) => (item && item.sample === true ? { text: 'ตัวอย่าง', cls: 'badge-wait' } : null);
 
@@ -598,6 +614,56 @@ const KINDS = {
     nameOf: (item) => (item && (item.source || item.id)) || '',
     card: (item) => ({ title: item.thai, sub: item.source }),
   },
+  'home-banner': {
+    title: 'ภาพหน้าแรก',
+    intro: 'ภาพแบนเนอร์บนสุดของหน้าแรกของเว็บไซต์ เปลี่ยนภาพหรือแก้คำอธิบายภาพได้ที่หน้านี้',
+    // One entry (HOME_BANNER.id) on a screen of its own: no list, no adding another, no deleting.
+    single: true,
+    newTitle: 'ภาพหน้าแรก',
+    editEyebrow: 'ภาพหน้าแรก',
+    backLabel: 'ภาพหน้าแรก',
+    fields: HOME_BANNER_FIELDS,
+    sections: [{ title: 'ภาพแบนเนอร์และคำอธิบายภาพ', fields: ['banner', 'alt'] }],
+    // HomeBannerInput (DESIGN.md §6): width, height and v come from the image files.
+    inputKeys: ['alt'],
+    idOf: () => HOME_BANNER.id,
+    idField: 'banner',
+    existsMessage: () => 'มีภาพหน้าแรกอยู่แล้ว',
+    existsAdvice: 'มีผู้ตั้งภาพหน้าแรกไว้แล้ว กด “โหลดข้อมูลล่าสุด” เพื่อเปิดภาพนั้น ระบบจะแสดงช่องที่คุณพิมพ์ไว้ให้เทียบ',
+    nameOf: () => 'ภาพแบนเนอร์หน้าแรก',
+  },
+};
+
+/**
+ * The image a form sends with its save (CoverField, DESIGN.md §11.1 and §11.2). `noun` names it in
+ * every message, `bodyKey` is where the save sends it (the server's field errors for it come back
+ * under the same name), `prepare` makes its two files from the picked file, `body` turns them into
+ * the save's base64, and `current` is the image the entry has on the site.
+ */
+const IMAGE_FIELDS = {
+  'club-journal': {
+    noun: 'ภาพปก',
+    bodyKey: 'cover',
+    wrapClass: 'cover-field',
+    hint: 'ใช้ไฟล์ JPG, PNG หรือ WebP ของหน้าปกทั้งหน้า ระบบจะตัดขอบให้ได้สัดส่วนของปก แล้วย่อเป็น 2 ขนาด (906 × 1280 และ 453 × 640 พิกเซล ไม่เกิน 300 KB ต่อไฟล์) ภาพปกจะบันทึกพร้อมข้อมูลฉบับเมื่อกด “บันทึก”',
+    prepare: (file) => prepareCover(file),
+    body: (files) => coverBody(files),
+    current: (item) => ({
+      url: safeHttpUrl(item.coverUrl), width: 453, height: 640, alt: `ภาพปกปัจจุบันของ${KINDS['club-journal'].nameOf(item)}`,
+    }),
+  },
+  'home-banner': {
+    noun: 'ภาพแบนเนอร์',
+    bodyKey: 'banner',
+    wrapClass: 'cover-field banner-field',
+    hint: 'ใช้ไฟล์ JPG, PNG หรือ WebP ของภาพแนวนอนที่กว้างอย่างน้อย 1,000 และสูงอย่างน้อย 250 พิกเซล แนะนำภาพที่กว้าง 2 เท่าของความสูง ขนาด 2,000 × 1,000 พิกเซลขึ้นไป ระบบจะย่อเป็น 2 ขนาด กว้าง 2,000 และ 1,000 พิกเซล โดยไม่ตัดภาพที่กว้าง 1.5 ถึง 4 เท่าของความสูง ภาพจะบันทึกพร้อมคำอธิบายภาพเมื่อกด “บันทึก”',
+    prepare: (file) => prepareBanner(file),
+    body: (files) => bannerBody(files),
+    current: (item) => {
+      const height = Number.isInteger(item.height) && item.height > 0 ? bannerSmallHeight(item.height) : null;
+      return { url: safeHttpUrl(item.imageUrl), width: height ? HOME_BANNER.files[1].width : null, height, alt: 'ภาพแบนเนอร์ปัจจุบันของหน้าแรก' };
+    },
+  },
 };
 
 /** The kinds whose id is part of a page link on the site (teacher.html?id=…, academic.html#…). */
@@ -626,6 +692,7 @@ const ACTION_LABELS = {
   activities: { create: 'เพิ่มกิจกรรม', update: 'แก้ไขกิจกรรม', delete: 'ลบกิจกรรม' },
   articles: { create: 'เพิ่มบทความธรรมะ', update: 'แก้ไขบทความธรรมะ', delete: 'ลบบทความธรรมะ' },
   teachings: { create: 'เพิ่มพุทธพจน์', update: 'แก้ไขพุทธพจน์', delete: 'ลบพุทธพจน์' },
+  'home-banner': { create: 'ตั้งภาพหน้าแรก', update: 'แก้ไขภาพหน้าแรก' },
 };
 
 const ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -808,7 +875,7 @@ function isPastActivity(item) {
 /** The public page that lists a kind (the home page shows the teachings). */
 const LIST_PAGES = {
   teachers: 'teachers.html', academic: 'academic.html', 'club-journal': 'journals.html', journals: 'journals.html',
-  media: 'media.html', activities: 'activities.html', articles: 'dhamma.html', teachings: '',
+  media: 'media.html', activities: 'activities.html', articles: 'dhamma.html', teachings: '', 'home-banner': '',
 };
 
 function publicListUrl(kind) {
@@ -1132,7 +1199,9 @@ const state = {
   data: Object.fromEntries(Object.keys(KINDS).map((k) => [k, null])), // { items, at } per kind
   loading: Object.fromEntries(Object.keys(KINDS).map((k) => [k, null])), // the list request in flight
   localPhotos: new Map(), // teacher id -> { path, url }: a photo uploaded in this visit (the site lags)
-  localCovers: new Map(), // club journal issue id -> its covers saved in this visit ({ big, small }, the site lags)
+  // localImageKey(kind, id) -> the image files saved with an entry in this visit ({ big, small }, the
+  // site lags): a club journal issue's covers, the home page banner
+  localCovers: new Map(),
   hash: '', // the route on screen
   form: null, // the FormView on screen, if any
   renderSeq: 0,
@@ -1191,6 +1260,7 @@ function removeCached(kind, id) {
  * Routes (hash based, so the phone's back button works):
  *   #/teachers  #/teachers/new  #/teachers/edit/<id>
  *   #/academic  #/academic/new  #/academic/edit/<id>   (and the same for every key of KINDS)
+ *   #/home-banner   a kind with one entry (KINDS[kind].single) has its form there, and only there
  *   #/history
  */
 const SECTIONS = Object.keys(KINDS).join('|');
@@ -1230,6 +1300,10 @@ async function render(hash, { force = false, initial = false } = {}) {
     hash = '#/teachers';
     history.replaceState(null, '', hash);
     route = parseRoute(hash);
+  } else if (route.view === 'form' && KINDS[route.section].single) {
+    hash = `#/${route.section}`;
+    history.replaceState(null, '', hash);
+    route = parseRoute(hash);
   }
   state.hash = hash;
   disposeForm();
@@ -1240,7 +1314,8 @@ async function render(hash, { force = false, initial = false } = {}) {
 
   let screen;
   try {
-    if (route.view === 'list') screen = await listScreen(route.section, { force });
+    if (route.view === 'list' && KINDS[route.section].single) screen = await singleScreen(route.section, { force });
+    else if (route.view === 'list') screen = await listScreen(route.section, { force });
     else if (route.view === 'history') screen = await historyScreen();
     else screen = await formScreen(route.section, route.id, { force });
   } catch (err) {
@@ -1466,7 +1541,7 @@ function articleCard(item) {
 
 /** The cover to show for a club journal issue: one saved in this visit first, then the public site's. */
 function coverSrc(item) {
-  const local = state.localCovers.get(item.id);
+  const local = localCoverOf('club-journal', item);
   return local ? local.small.url : safeHttpUrl(item.coverUrl);
 }
 
@@ -1549,6 +1624,17 @@ async function formScreen(kind, id, { force }) {
   return new FormView(kind, item);
 }
 
+/** The form of a kind with one entry (KINDS[kind].single): that entry, or a new one when the file has none. */
+async function singleScreen(kind, { force }) {
+  const items = await loadList(kind, { force });
+  return new FormView(kind, items.find((x) => x.id === KINDS[kind].idOf({})) || null);
+}
+
+/** The address of an entry's form. A kind with one entry has only its own (#/home-banner). */
+function formHash(kind, id) {
+  return KINDS[kind].single ? `#/${kind}` : `#/${kind}/edit/${encodeURIComponent(id)}`;
+}
+
 function errorScreen(route, err) {
   const title = route.view === 'history' ? 'ประวัติการแก้ไข' : KINDS[route.section].title;
   const session = err.code === 'session';
@@ -1622,18 +1708,19 @@ class FormView {
     this.disposed = false;
     this.resultUnknown = false; // the last save lost its answer: it may have gone through
     this.photo = kind === 'teachers' ? new PhotoPanel(this, staged) : null;
-    this.cover = kind === 'club-journal' ? new CoverField(this, staged) : null;
+    this.cover = Object.hasOwn(IMAGE_FIELDS, kind) ? new CoverField(this, staged, IMAGE_FIELDS[kind]) : null;
   }
 
   // ---- building ----
 
   build() {
     const cfg = this.cfg;
+    const single = cfg.single === true; // the kind's only screen: no list to go back to, nothing to delete
     const name = this.isCreate ? '' : cfg.nameOf(this.item);
     // A long article title gets a smaller heading of at most three lines (the field below has it all).
     const heading = el('h1', { id: 'screen-title', tabindex: '-1' },
-      this.isCreate
-        ? cfg.newTitle
+      single ? cfg.title
+        : this.isCreate ? cfg.newTitle
         : [el('span', { class: 'eyebrow', text: cfg.editEyebrow }),
           el('span', { class: 'visually-hidden', text: ': ' }), // a pause between the two lines when read aloud
           el('span', { class: name.length > 60 ? 'h1-main h1-long' : 'h1-main', text: name })]);
@@ -1647,8 +1734,9 @@ class FormView {
       }
     }
     const head = el('div', { class: 'form-head' },
-      el('a', { class: 'back-link', href: `#/${this.kind}` }, icon('back'), el('span', { text: cfg.backLabel })),
+      single ? null : el('a', { class: 'back-link', href: `#/${this.kind}` }, icon('back'), el('span', { text: cfg.backLabel })),
       heading,
+      single && cfg.intro ? el('p', { class: 'lead', text: cfg.intro }) : null,
       links.length ? el('div', { class: 'head-links' }, links) : null,
       el('p', { class: 'notice' }, icon('info'), el('span', { text: PUBLISH_NOTE })));
 
@@ -1669,7 +1757,7 @@ class FormView {
     if (previous) root.append(previous);
     root.append(form);
     if (this.photo) root.append(this.photo.build());
-    if (!this.isCreate) root.append(this.buildDelete());
+    if (!this.isCreate && !single) root.append(this.buildDelete());
     this.root = root;
 
     this.initialValues = this.collect();
@@ -2253,7 +2341,7 @@ class FormView {
         }
         case 'cover':
           // The cover goes with the save: a new issue needs one, and one still being prepared waits.
-          if (this.cover.preparing) fail(key, 'กำลังเตรียมภาพปก กรุณารอสักครู่แล้วกดบันทึกอีกครั้ง');
+          if (this.cover.preparing) fail(key, `กำลังเตรียม${this.cover.spec.noun} กรุณารอสักครู่แล้วกดบันทึกอีกครั้ง`);
           else if (this.isCreate && !this.cover.hasStaged()) fail(key, spec.requiredMsg);
           break;
         case 'youtube': {
@@ -2417,7 +2505,7 @@ class FormView {
       }[err.code] || 'ข้อความที่คุณพิมพ์ไว้ยังอยู่ในฟอร์ม คัดลอกเก็บไว้ได้ก่อนกด “โหลดข้อมูลล่าสุด”';
     // A cover picked but not saved goes with "โหลดข้อมูลล่าสุด" to the redrawn form (takeStaged).
     const coverKept = this.cover && this.cover.hasStaged() && ['exists', 'conflict'].includes(err.code)
-      ? 'ภาพปกที่เลือกไว้จะยังอยู่ ไม่ต้องเลือกใหม่'
+      ? `${this.cover.spec.noun}ที่เลือกไว้จะยังอยู่ ไม่ต้องเลือกใหม่`
       : '';
     return el('div', { class: 'alert alert-warn' },
       el(`h${level}`, { class: 'alert-title' }, icon('alert'), el('span', { text: err.message })),
@@ -2481,13 +2569,14 @@ class FormView {
     const id = this.isCreate ? item.id : this.item.id;
     const path = `/api/${this.kind}/${encodeURIComponent(id)}`;
     const body = { baseHash: this.isCreate ? null : this.baseHash, item };
-    // A club journal issue's cover goes in the same save, so the issue and its cover change in one commit.
+    // A club journal issue's cover, or the home page banner's image, goes in the same save, so the
+    // entry and its image change in one commit.
     const sentCover = this.cover ? this.cover.staged : null;
     let res = null;
     let retried = false;
     await runWrite(this.saveBtn, 'กำลังบันทึก…', async () => {
       try {
-        if (sentCover) body.cover = await coverBody(sentCover);
+        if (sentCover) body[this.cover.spec.bodyKey] = await this.cover.spec.body(sentCover);
         try {
           res = await api('PUT', path, body);
         } catch (err) {
@@ -2528,11 +2617,25 @@ class FormView {
       return;
     }
     upsertCached(this.kind, item);
+    const unchanged = res.commitUrl === null && !retried;
     // The saved cover shows from memory in this visit: the site has it only after it redeploys.
-    if (sentCover) keepLocalCover(item.id, sentCover);
+    // A save that changed nothing sent the files stored already: they show too (the site may still
+    // be redeploying an earlier save), with the note that the site is about to change only when a
+    // copy from an earlier save in this visit had it. Only a version (the banner's v) shows that
+    // such a copy is the image stored now: that copy then simply stays.
+    if (sentCover) {
+      const kept = state.localCovers.get(localImageKey(this.kind, item.id));
+      const versioned = typeof item.v === 'string';
+      if (unchanged && kept && versioned && kept.v === item.v) {
+        revokeCover(sentCover);
+      } else {
+        sentCover.pending = !unchanged || Boolean(kept && kept.pending && !versioned);
+        keepLocalCover(this.kind, item.id, sentCover, item.v);
+      }
+    }
     const staged = this.takeStaged();
-    showForm(new FormView(this.kind, item, { staged }), `#/${this.kind}/edit/${encodeURIComponent(item.id)}`);
-    if (res.commitUrl === null && !retried) toast(UNCHANGED_MESSAGE, { kind: 'info' });
+    showForm(new FormView(this.kind, item, { staged }), formHash(this.kind, item.id));
+    if (unchanged) toast(UNCHANGED_MESSAGE, { kind: 'info' });
     else toast(SAVED_MESSAGE, { href: publicPageUrl(this.kind, item) });
   }
 
@@ -2565,7 +2668,7 @@ class FormView {
       if (deleted) {
         removeCached(kind, id);
         state.localPhotos.delete(id);
-        dropLocalCover(id);
+        dropLocalCover(kind, id);
       }
     });
     if (!deleted) return;
@@ -2606,7 +2709,7 @@ class FormView {
     }
     const staged = this.takeStaged();
     const view = new FormView(this.kind, fresh, { ...(typed || {}), staged });
-    showForm(view, `#/${this.kind}/edit/${encodeURIComponent(fresh.id)}`);
+    showForm(view, formHash(this.kind, fresh.id));
     if (view.previousOpen) {
       // The box "ช่องที่คุณแก้ไว้" says it itself. A toast would cover its lower part on a phone
       // for seconds, so there is none (and an older one goes); screen readers hear it instead.
@@ -3090,20 +3193,7 @@ class PhotoPanel {
  * to check (a picture smaller than the large cover, a crop of more than 3% of it).
  */
 async function prepareCover(file) {
-  const typeOk = PHOTO_TYPES.includes(file.type) || (!file.type && /\.(jpe?g|png|webp)$/i.test(file.name || ''));
-  if (!typeOk) throw new PhotoError('รองรับเฉพาะไฟล์ JPG, PNG หรือ WebP กรุณาเลือกภาพปกใหม่');
-  if (file.size > PHOTO_MAX_INPUT_BYTES) throw new PhotoError('ไฟล์ใหญ่เกินไป กรุณาเลือกไฟล์ที่เล็กกว่า 40 MB');
-  const source = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    await new Promise((resolve, reject) => {
-      img.addEventListener('load', resolve, { once: true });
-      img.addEventListener('error', reject, { once: true });
-      img.src = source;
-    }).catch(() => { throw new PhotoError('เปิดภาพนี้ไม่ได้ กรุณาลองไฟล์อื่น'); });
-    const w = img.naturalWidth;
-    const h = img.naturalHeight;
-    if (!w || !h) throw new PhotoError('เปิดภาพนี้ไม่ได้ กรุณาลองไฟล์อื่น');
+  return withPicked(file, 'ภาพปก', async (img, w, h) => {
     const [large, small] = COVER_SIZES;
     // The largest part of the picture with the cover's shape, around its middle.
     const wide = w * large.height > h * large.width;
@@ -3122,15 +3212,89 @@ async function prepareCover(file) {
     }
     const bigCanvas = drawScaled(img, Math.floor((w - cropW) / 2), Math.floor((h - cropH) / 2), cropW, cropH, large.width, large.height);
     const smallCanvas = drawScaled(bigCanvas, 0, 0, large.width, large.height, small.width, small.height);
-    const big = await jpegUnder(bigCanvas, COVER_MAX_BYTES);
-    try {
-      return { big, small: await jpegUnder(smallCanvas, COVER_MAX_BYTES), notes };
-    } catch (err) {
-      URL.revokeObjectURL(big.url);
-      throw err;
+    return jpegPair(bigCanvas, COVER_MAX_BYTES, smallCanvas, COVER_MAX_BYTES, 'ภาพปก', notes);
+  });
+}
+
+/**
+ * Makes the two files of the home page banner from a picked image, in the browser (DESIGN.md
+ * §11.2). An image 1.5 to 4 times as wide as high keeps its shape; a wider or higher one is cut
+ * around its middle to the nearest of the two (a cut of more than BANNER_CROP_NOTE is pointed out).
+ * It is drawn on white at 2000 px wide and, from that, at 1000 px wide and half as high; each is
+ * exported as JPEG at quality 0.9, then 0.85, … 0.55 until it fits its size in HOME_BANNER.files.
+ * Resolves to { big, small, notes } like prepareCover; the last note always asks to check the alt text.
+ */
+async function prepareBanner(file) {
+  return withPicked(file, 'ภาพแบนเนอร์', async (img, w, h) => {
+    const [large, small] = HOME_BANNER.files;
+    const { minHeight, maxHeight } = HOME_BANNER;
+    // Wider than 4:1 loses some of its sides, higher than 1.5:1 some of its top and bottom.
+    const wide = w * minHeight > h * large.width;
+    const high = w * maxHeight < h * large.width;
+    const cropW = wide ? Math.round((h * large.width) / minHeight) : w;
+    const cropH = high ? Math.round((w * maxHeight) / large.width) : h;
+    // The least size: the small file's width, and the height that keeps it within 4:1 (250 px).
+    const lowest = Math.ceil((small.width * minHeight) / large.width);
+    if (cropW < small.width && wide && w >= small.width) {
+      // Wide enough, but too low: cut to 4:1 it is narrower than the small file.
+      throw new PhotoError(`ภาพนี้กว้างเกิน 4 เท่าของความสูง (${w} × ${h} พิกเซล) เมื่อตัดขอบให้ได้สัดส่วนของแบนเนอร์จะเหลือกว้างเพียง ${fmtNum(cropW)} พิกเซล ภาพแบนเนอร์ต้องสูงอย่างน้อย ${fmtNum(lowest)} พิกเซล กรุณาเลือกภาพที่สูงกว่านี้`);
     }
+    if (cropW < small.width) {
+      throw new PhotoError(`ภาพนี้เล็กเกินไปสำหรับแบนเนอร์ (${w} × ${h} พิกเซล) ภาพแบนเนอร์ต้องกว้างอย่างน้อย ${fmtNum(small.width)} และสูงอย่างน้อย ${fmtNum(lowest)} พิกเซล กรุณาเลือกไฟล์ที่ละเอียดกว่านี้`);
+    }
+    const height = Math.min(maxHeight, Math.max(minHeight, Math.round((large.width * cropH) / cropW)));
+    const notes = [];
+    if (cropW < large.width) {
+      // A picture wider than 4:1 is narrower once cut: its height is what falls short.
+      notes.push(wide
+        ? `เมื่อตัดขอบซ้ายและขวาให้ได้สัดส่วนของแบนเนอร์แล้ว ภาพเหลือกว้าง ${fmtNum(cropW)} พิกเซล น้อยกว่าภาพแบนเนอร์ขนาดใหญ่ (${fmtNum(large.width)} พิกเซล) บนจอใหญ่ภาพอาจไม่คมชัด ถ้ามีภาพที่สูงกว่านี้หรือละเอียดกว่านี้ ควรใช้ภาพนั้น`
+        : `ภาพที่เลือกกว้าง ${fmtNum(w)} พิกเซล น้อยกว่าภาพแบนเนอร์ขนาดใหญ่ (${fmtNum(large.width)} พิกเซล) บนจอใหญ่ภาพอาจไม่คมชัด ถ้ามีไฟล์ที่ละเอียดกว่านี้ ควรใช้ไฟล์นั้น`);
+    }
+    const cut = 1 - (cropW * cropH) / (w * h);
+    if (cut > BANNER_CROP_NOTE) {
+      notes.push(`ภาพนี้${wide ? 'กว้าง' : 'สูง'}เกินสัดส่วนของแบนเนอร์ (กว้าง 1.5 ถึง 4 เท่าของความสูง) ระบบจึงตัดขอบ${wide ? 'ซ้ายและขวา' : 'บนและล่าง'}ออกราว ${Math.max(1, Math.round(cut * 100))}% กรุณาตรวจว่าข้อความบนภาพยังครบ`);
+    }
+    // The alt text is the image for those who cannot see it: a new image needs its own.
+    notes.push('ตรวจคำอธิบายภาพด้านล่างให้ตรงกับภาพนี้ ทั้งข้อความที่พิมพ์อยู่บนภาพและสิ่งที่อยู่ในภาพ');
+    const bigCanvas = drawScaled(img, Math.floor((w - cropW) / 2), Math.floor((h - cropH) / 2), cropW, cropH, large.width, height);
+    const smallCanvas = drawScaled(bigCanvas, 0, 0, large.width, height, small.width, bannerSmallHeight(height));
+    return jpegPair(bigCanvas, large.maxBytes, smallCanvas, small.maxBytes, 'ภาพแบนเนอร์', notes);
+  });
+}
+
+/**
+ * Opens a picked JPG, PNG or WebP file as an image and resolves to `work(img, width, height)`; the
+ * file's URL is freed afterwards. `noun` names the image in the messages (ภาพปก, ภาพแบนเนอร์).
+ */
+async function withPicked(file, noun, work) {
+  const typeOk = PHOTO_TYPES.includes(file.type) || (!file.type && /\.(jpe?g|png|webp)$/i.test(file.name || ''));
+  if (!typeOk) throw new PhotoError(`รองรับเฉพาะไฟล์ JPG, PNG หรือ WebP กรุณาเลือก${noun}ใหม่`);
+  if (file.size > PHOTO_MAX_INPUT_BYTES) throw new PhotoError('ไฟล์ใหญ่เกินไป กรุณาเลือกไฟล์ที่เล็กกว่า 40 MB');
+  const source = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.addEventListener('load', resolve, { once: true });
+      img.addEventListener('error', reject, { once: true });
+      img.src = source;
+    }).catch(() => { throw new PhotoError('เปิดภาพนี้ไม่ได้ กรุณาลองไฟล์อื่น'); });
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    if (!w || !h) throw new PhotoError('เปิดภาพนี้ไม่ได้ กรุณาลองไฟล์อื่น');
+    return await work(img, w, h);
   } finally {
     URL.revokeObjectURL(source);
+  }
+}
+
+/** { big, small, notes }: both canvases as JPEGs within their sizes (the big one's URL is freed if the small one fails). */
+async function jpegPair(bigCanvas, bigMax, smallCanvas, smallMax, noun, notes) {
+  const big = await jpegUnder(bigCanvas, bigMax, noun);
+  try {
+    return { big, small: await jpegUnder(smallCanvas, smallMax, noun), notes };
+  } catch (err) {
+    URL.revokeObjectURL(big.url);
+    throw err;
   }
 }
 
@@ -3166,8 +3330,8 @@ function drawScaled(source, sx, sy, sw, sh, width, height) {
   return canvas;
 }
 
-/** The canvas as a JPEG of at most maxBytes, at the best quality of COVER_QUALITIES that fits. */
-async function jpegUnder(canvas, maxBytes) {
+/** The canvas as a JPEG of at most maxBytes, at the best quality of COVER_QUALITIES that fits; `noun` names it. */
+async function jpegUnder(canvas, maxBytes, noun) {
   for (const quality of COVER_QUALITIES) {
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
     if (!blob) throw new PhotoError('เบราว์เซอร์นี้สร้างไฟล์ภาพไม่ได้ กรุณาลองเบราว์เซอร์อื่น');
@@ -3175,7 +3339,7 @@ async function jpegUnder(canvas, maxBytes) {
       return { blob, url: URL.createObjectURL(blob), width: canvas.width, height: canvas.height, size: blob.size };
     }
   }
-  throw new PhotoError(`ภาพปกนี้ยังใหญ่เกิน ${fmtNum(maxBytes / 1024)} KB แม้ลดความละเอียดแล้ว กรุณาเลือกภาพอื่น`);
+  throw new PhotoError(`${noun}นี้ยังใหญ่เกิน ${fmtNum(maxBytes / 1024)} KB แม้ลดความละเอียดแล้ว กรุณาเลือกภาพอื่น`);
 }
 
 /** Frees the preview URLs of a prepared cover. */
@@ -3184,17 +3348,40 @@ function revokeCover(cover) {
   URL.revokeObjectURL(cover.small.url);
 }
 
-/** A cover saved in this visit shows from memory: the site has it only after it redeploys. */
-function keepLocalCover(id, cover) {
-  const old = state.localCovers.get(id);
+/** The key of an entry's image files in state.localCovers. */
+const localImageKey = (kind, id) => `${kind}/${id}`;
+
+/**
+ * A cover or banner saved in this visit shows from memory: the site has it only after it redeploys.
+ * `v` is the version the save gave the entry (a banner's; a club journal issue has none); the
+ * cover's `pending` says whether that save changed the files (the form then says the site will).
+ */
+function keepLocalCover(kind, id, cover, v) {
+  const key = localImageKey(kind, id);
+  const old = state.localCovers.get(key);
   if (old && old !== cover) revokeCover(old);
-  state.localCovers.set(id, cover);
+  cover.v = v;
+  state.localCovers.set(key, cover);
 }
 
-function dropLocalCover(id) {
-  const old = state.localCovers.get(id);
+/**
+ * The image saved in this visit for an entry, while the entry still has it: once the entry's
+ * version is another one (an image saved since, in another tab or by someone else), the copy in
+ * memory is old, so it is dropped and the site's image shows.
+ */
+function localCoverOf(kind, item) {
+  const kept = state.localCovers.get(localImageKey(kind, item.id));
+  if (!kept) return null;
+  if (kept.v === item.v) return kept;
+  dropLocalCover(kind, item.id);
+  return null;
+}
+
+function dropLocalCover(kind, id) {
+  const key = localImageKey(kind, id);
+  const old = state.localCovers.get(key);
   if (old) revokeCover(old);
-  state.localCovers.delete(id);
+  state.localCovers.delete(key);
 }
 
 /** The `cover` of a club journal save: both files in standard base64 (readCovers in src/app.js). */
@@ -3203,16 +3390,24 @@ async function coverBody(cover) {
   return { [COVER_SIZES[0].key]: big, [COVER_SIZES[1].key]: small };
 }
 
+/** The `banner` of a home page banner save: both files in standard base64 (readBanner in src/app.js). */
+async function bannerBody(files) {
+  const [big, small] = await Promise.all([blobToBase64(files.big.blob), blobToBase64(files.small.blob)]);
+  return { [HOME_BANNER.files[0].key]: big, [HOME_BANNER.files[1].key]: small };
+}
+
 /**
- * The cover of a club journal issue in its form (DESIGN.md §11.1): the cover it has, a picker,
- * and the two files made from the picked image (prepareCover) with what to check in them. The
- * cover is sent with the save (FormView.save), so the issue and its cover change in one commit.
- * A new issue needs one; an edit keeps its cover unless another is picked.
+ * The image of an entry in its form, sent with its save (IMAGE_FIELDS): a club journal issue's
+ * cover (DESIGN.md §11.1) or the home page banner (§11.2). It shows the image the entry has, a
+ * picker, and the two files made from the picked image (spec.prepare) with what to check in them.
+ * They are sent with the save (FormView.save), so the entry and its image change in one commit.
+ * A new entry needs one; an edit keeps its image unless another is picked.
  */
 class CoverField {
-  constructor(view, staged) {
+  constructor(view, staged, spec) {
     this.view = view;
-    this.staged = staged || null; // the prepared cover waiting for the save
+    this.spec = spec;
+    this.staged = staged || null; // the prepared files waiting for the save
     this.preparing = false;
   }
 
@@ -3234,16 +3429,17 @@ class CoverField {
   /** The field, registered as the form's control `key` (its errors show here). */
   build(key, spec) {
     const isCreate = this.view.isCreate;
+    const { noun, hint } = this.spec;
     const labelId = uid('cover');
     const hintId = uid('hint');
+    this.inputId = `${this.spec.bodyKey}-file`;
     this.errEl = el('p', { class: 'field-error', id: uid('err'), hidden: true });
-    this.fileInput = el('input', { type: 'file', id: 'cover-file', class: 'file-input', accept: PHOTO_TYPES.join(','), 'aria-describedby': hintId });
+    this.fileInput = el('input', { type: 'file', id: this.inputId, class: 'file-input', accept: PHOTO_TYPES.join(','), 'aria-describedby': hintId });
     this.fileInput.addEventListener('change', () => this.onPick());
     this.body = el('div', { class: 'cover-body' });
-    const hint = 'ใช้ไฟล์ JPG, PNG หรือ WebP ของหน้าปกทั้งหน้า ระบบจะตัดขอบให้ได้สัดส่วนของปก แล้วย่อเป็น 2 ขนาด (906 × 1280 และ 453 × 640 พิกเซล ไม่เกิน 300 KB ต่อไฟล์) ภาพปกจะบันทึกพร้อมข้อมูลฉบับเมื่อกด “บันทึก”';
-    this.wrap = el('div', { class: 'field cover-field', role: 'group', 'aria-labelledby': labelId },
+    this.wrap = el('div', { class: `field ${this.spec.wrapClass}`, role: 'group', 'aria-labelledby': labelId },
       el('p', { class: 'label', id: labelId }, spec.label, isCreate ? el('span', { class: 'req', text: ' (จำเป็น)' }) : null),
-      el('p', { class: 'hint', id: hintId, text: isCreate ? hint : `${hint} ถ้าไม่เลือกภาพใหม่ ภาพปกเดิมจะยังอยู่` }),
+      el('p', { class: 'hint', id: hintId, text: isCreate ? hint : `${hint} ถ้าไม่เลือกภาพใหม่ ${noun}เดิมจะยังอยู่` }),
       this.errEl,
       this.body);
     this.target = { getLabel: () => spec.label, inputs: [this.fileInput], errEl: this.errEl, wrap: this.wrap, describedBy: [hintId], focusEl: this.fileInput };
@@ -3254,21 +3450,26 @@ class CoverField {
 
   render() {
     const item = this.view.item;
+    const { noun } = this.spec;
     const figures = [];
     if (item) {
-      // The cover it has. One saved in this visit shows from memory: the site needs a few minutes.
-      const local = state.localCovers.get(item.id);
-      const src = local ? local.small.url : safeHttpUrl(item.coverUrl);
-      const caption = el('figcaption', { class: 'photo-caption', text: local ? 'ภาพปกปัจจุบัน (บนเว็บไซต์จะเปลี่ยนภายในราว 2–10 นาที)' : 'ภาพปกปัจจุบัน' });
+      // The image it has. One saved in this visit shows from memory: the site needs a few minutes.
+      const local = localCoverOf(this.view.kind, item);
+      const current = this.spec.current(item);
+      const src = local ? local.small.url : current.url;
+      const caption = el('figcaption', { class: 'photo-caption', text: local && local.pending ? `${noun}ปัจจุบัน (บนเว็บไซต์จะเปลี่ยนภายในราว 2–10 นาที)` : `${noun}ปัจจุบัน` });
       const frame = el('div', { class: 'cover-frame' });
       if (src) {
-        const img = el('img', { src, alt: `ภาพปกปัจจุบันของ${KINDS['club-journal'].nameOf(item)}`, width: 453, height: 640 });
+        const size = local ? local.small : current;
+        const img = el('img', { src, alt: current.alt, width: size.width, height: size.height });
         img.addEventListener('error', () => {
           img.replaceWith(lotus());
-          caption.textContent = 'ภาพปกปัจจุบัน (ยังแสดงจากเว็บไซต์ไม่ได้ในขณะนี้)';
+          frame.classList.add('is-empty');
+          caption.textContent = `${noun}ปัจจุบัน (ยังแสดงจากเว็บไซต์ไม่ได้ในขณะนี้)`;
         }, { once: true });
         frame.append(img);
       } else {
+        frame.classList.add('is-empty');
         frame.append(lotus());
       }
       figures.push(el('figure', { class: 'cover-figure' }, frame, caption));
@@ -3276,12 +3477,12 @@ class CoverField {
     if (this.staged) {
       const { small } = this.staged;
       figures.push(el('figure', { class: 'cover-figure is-new' },
-        el('div', { class: 'cover-frame' }, el('img', { src: small.url, alt: 'ภาพปกที่เลือกไว้', width: small.width, height: small.height })),
-        el('figcaption', { class: 'photo-caption cover-new', text: item ? 'ภาพปกใหม่ (ยังไม่ได้บันทึก)' : 'ภาพปกที่เลือกไว้ (ยังไม่ได้บันทึก)' })));
+        el('div', { class: 'cover-frame' }, el('img', { src: small.url, alt: `${noun}ที่เลือกไว้`, width: small.width, height: small.height })),
+        el('figcaption', { class: 'photo-caption cover-new', text: item ? `${noun}ใหม่ (ยังไม่ได้บันทึก)` : `${noun}ที่เลือกไว้ (ยังไม่ได้บันทึก)` })));
     } else if (!item) {
       figures.push(el('figure', { class: 'cover-figure' },
-        el('div', { class: 'cover-frame' }, lotus()),
-        el('figcaption', { class: 'photo-caption', text: 'ยังไม่ได้เลือกภาพปก' })));
+        el('div', { class: 'cover-frame is-empty' }, lotus()),
+        el('figcaption', { class: 'photo-caption', text: `ยังไม่ได้เลือก${noun}` })));
     }
     const parts = [el('div', { class: 'cover-layout' }, figures)];
     if (this.staged) {
@@ -3292,10 +3493,10 @@ class CoverField {
           notes.map((note) => el('li', { class: 'cover-note' }, icon('alert'), el('span', { text: note })))));
       }
     }
-    const pickLabel = el('label', { for: 'cover-file', class: 'btn btn-secondary file-label' },
+    const pickLabel = el('label', { for: this.inputId, class: 'btn btn-secondary file-label' },
       this.preparing
-        ? [el('span', { class: 'spinner', 'aria-hidden': 'true' }), el('span', { text: 'กำลังเตรียมภาพปก…' })]
-        : [icon('image'), el('span', { text: item || this.staged ? 'เลือกภาพปกใหม่' : 'เลือกภาพปก' })]);
+        ? [el('span', { class: 'spinner', 'aria-hidden': 'true' }), el('span', { text: `กำลังเตรียม${noun}…` })]
+        : [icon('image'), el('span', { text: item || this.staged ? `เลือก${noun}ใหม่` : `เลือก${noun}` })]);
     let discard = null;
     if (this.staged && !this.preparing) {
       discard = el('button', { type: 'button', class: 'btn btn-ghost' }, 'ไม่ใช้ภาพนี้');
@@ -3318,11 +3519,12 @@ class CoverField {
     this.view.clearTargetError(this.target);
     this.render();
     this.fileInput.focus({ preventScroll: true });
-    announce('กำลังเตรียมภาพปก');
+    const { noun } = this.spec;
+    announce(`กำลังเตรียม${noun}`);
     let result = null;
     let problem = null;
     try {
-      result = await prepareCover(file);
+      result = await this.spec.prepare(file);
     } catch (err) {
       problem = err instanceof PhotoError ? err.message : 'เปิดภาพนี้ไม่ได้ กรุณาลองไฟล์อื่น';
       if (!(err instanceof PhotoError)) console.error(err);
@@ -3346,17 +3548,22 @@ class CoverField {
     } else {
       this.wrap.scrollIntoView({ block: 'nearest' });
       announce(result.notes.length
-        ? `เตรียมภาพปกเรียบร้อย มีข้อควรตรวจ ${result.notes.length} ข้อ กรุณาตรวจดูภาพก่อนกดบันทึก`
-        : 'เตรียมภาพปกเรียบร้อย กรุณาตรวจดูภาพก่อนกดบันทึก');
+        ? `เตรียม${noun}เรียบร้อย มีข้อควรตรวจ ${result.notes.length} ข้อ กรุณาตรวจดูภาพก่อนกดบันทึก`
+        : `เตรียม${noun}เรียบร้อย กรุณาตรวจดูภาพก่อนกดบันทึก`);
     }
   }
 
   discard() {
+    if (state.writing) {
+      // The save on its way sends the image it started with.
+      toast(BUSY_MESSAGE, { kind: 'info' });
+      return;
+    }
     if (this.staged) revokeCover(this.staged);
     this.staged = null;
     this.render();
     this.fileInput.focus();
-    announce('ยกเลิกภาพปกที่เลือกแล้ว');
+    announce(`ยกเลิก${this.spec.noun}ที่เลือกแล้ว`);
   }
 }
 

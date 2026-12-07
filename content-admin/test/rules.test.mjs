@@ -320,7 +320,8 @@ test('the editor UI and the Worker use this one module', () => {
   assert.ok(server.includes("from '../public/rules.js'"), 'src/validate.js imports ../public/rules.js');
   assert.match(server, /import \{[^}]*\bcleanLine, cleanText\b[^}]*\} from '\.\.\/public\/rules\.js';/, 'the Worker normalizes with them');
   assert.ok(html.includes("export { articleTextToHtml, escapeHtml, textToParagraphs } from '../public/rules.js';"), 'src/text.js re-exports the HTML generation');
-  assert.ok(app.includes("import { cleanLine, linkedFrom } from '../public/rules.js';"), 'src/app.js imports cleanLine and linkedFrom');
+  assert.ok(app.includes("import { HOME_BANNER, bannerSmallHeight, cleanLine, linkedFrom } from '../public/rules.js';"),
+    'src/app.js imports cleanLine, linkedFrom and the banner rules');
   assert.match(app, /function cleanNote\(value\) \{[^}]*const note = cleanLine\(value\);/, 'the photo note is a single-line field');
   // A changed bio or teaching is checked by the same function on both sides (as typed and as HTML).
   assert.match(ui, /case 'paragraphs': \{[\s\S]*?paragraphsSecretProblem\(text\)[\s\S]*?break;/, 'the UI checks bio HTML');

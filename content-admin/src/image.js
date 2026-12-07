@@ -1,25 +1,27 @@
-// Image checks on the server: teacher photos (DESIGN.md §11) and the club journal's covers (§11.1).
+// Image checks on the server: teacher photos (DESIGN.md §11), the club journal's covers (§11.1)
+// and the home page banner (§11.2).
 //
 // The browser resizes the image on a canvas and always sends a JPEG as base64. The server
-// decodes it strictly, caps it (512,000 bytes for a photo, 307,200 for each cover), and accepts
-// only a JPEG whose frame header (SOF) says it is at most 1,600 pixels on each side. It never
-// trusts a declared type or file name. The work is linear and small: the photo route runs within
-// the Workers Free CPU limit.
+// decodes it strictly, caps it (512,000 bytes for a photo, 307,200 for each cover, 460,800 and
+// 184,320 for the banner's two files), and accepts only a JPEG whose frame header (SOF) says it is
+// at most 1,600 pixels on each side (2,000 for the banner's large file). It never trusts a
+// declared type or file name. The work is linear and small: the photo route runs within the
+// Workers Free CPU limit.
 
 /** Largest accepted photo, in bytes after decoding. */
 export const MAX_IMAGE_BYTES = 512000;
-/** Largest accepted width and height, in pixels (the editor UI sends at most 800). */
+/** Largest accepted width and height by default, in pixels (the editor UI sends a photo of at most 800). */
 export const MAX_IMAGE_SIDE = 1600;
 
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-// Thai messages for `fields.image` (and, with the cover's size before them, `fields.cover`).
+// Thai messages for `fields.image` (and, with the file's size before them, `fields.cover` and `fields.banner`).
 const MESSAGES = {
   missing: 'กรุณาเลือกรูปภาพ',
   malformed: 'ไฟล์รูปภาพไม่ถูกต้อง กรุณาเลือกรูปใหม่',
   tooLarge: (maxBytes) => `รูปภาพต้องมีขนาดไม่เกิน ${Math.floor(maxBytes / 1024).toLocaleString('en-US')} KB`,
   type: 'รองรับเฉพาะรูปภาพแบบ JPEG',
-  dimensions: 'รูปภาพกว้างหรือสูงเกิน 1,600 พิกเซล กรุณาเลือกรูปใหม่',
+  dimensions: (maxSide) => `รูปภาพกว้างหรือสูงเกิน ${maxSide.toLocaleString('en-US')} พิกเซล กรุณาเลือกรูปใหม่`,
 };
 
 /** The longest base64 text that can decode to `maxBytes` bytes. */
@@ -115,11 +117,12 @@ export function jpegDimensions(bytes) {
  * Checks an uploaded photo.
  *
  * @param {unknown} imageBase64 the client's base64 text
- * @param {{ maxBytes?: number }} [options]
+ * @param {{ maxBytes?: number, maxSide?: number }} [options] the largest file in bytes, and the
+ *   largest width and height in pixels
  * @returns {{ ok: true, bytes: Uint8Array, base64: string, ext: string, mime: string, width: number, height: number }
  *         | { ok: false, message: string }} `message` is Thai, for `fields.image`
  */
-export function parseImageUpload(imageBase64, { maxBytes = MAX_IMAGE_BYTES } = {}) {
+export function parseImageUpload(imageBase64, { maxBytes = MAX_IMAGE_BYTES, maxSide = MAX_IMAGE_SIDE } = {}) {
   if (typeof imageBase64 !== 'string' || imageBase64.length === 0) {
     return { ok: false, message: MESSAGES.missing };
   }
@@ -133,6 +136,6 @@ export function parseImageUpload(imageBase64, { maxBytes = MAX_IMAGE_BYTES } = {
   if (!type || type.ext !== 'jpg') return { ok: false, message: MESSAGES.type };
   const size = jpegDimensions(bytes);
   if (!size || size.width < 1 || size.height < 1) return { ok: false, message: MESSAGES.malformed };
-  if (size.width > MAX_IMAGE_SIDE || size.height > MAX_IMAGE_SIDE) return { ok: false, message: MESSAGES.dimensions };
+  if (size.width > maxSide || size.height > maxSide) return { ok: false, message: MESSAGES.dimensions(maxSide) };
   return { ok: true, bytes, base64: imageBase64, ext: type.ext, mime: type.mime, width: size.width, height: size.height };
 }

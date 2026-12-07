@@ -8,6 +8,9 @@
  *   DEV_EMAIL=none node content-admin/dev/serve.mjs
  *                                       no Access token at all: the API answers 401 unauthenticated
  *   PORT=0 node content-admin/dev/serve.mjs                   any free port (the address is printed)
+ *   SITE_URL=http://localhost:8775 node content-admin/dev/serve.mjs
+ *                                       photos, covers and the banner load from another local preview
+ *                                       of the site (for example one of a git worktree)
  *
  * It runs the real app (src/app.js) with the real Access verifier (src/auth.js) and the real
  * GitHub client (src/github.js). Only what lives outside the Worker is replaced:
@@ -15,16 +18,18 @@
  *     puts it in Cf-Access-Jwt-Assertion, as Access does. Every Cf-Access-* header the browser
  *     sends is dropped first, so a page cannot choose its own identity.
  *   - GitHub: dev/fake-github.mjs, seeded from this working tree's content files (SEED_PATHS)
- *     (and any images in assets/images/teachers/ and the club journal's covers in
- *     assets/images/journals/). Saves change only that in-memory copy. This server never writes a
+ *     (and any images in assets/images/teachers/, the club journal's covers in
+ *     assets/images/journals/ and the home page banner in assets/images/home/). Saves change only
+ *     that in-memory copy. This server never writes a
  *     file and never calls the real GitHub: every other outbound fetch is refused.
  *   - the audit log: dev/fake-audit.mjs, in memory.
  *   - Workers Static Assets (env.ASSETS): a small file server for public/ on an internal port.
  *     ASSETS.fetch() makes a real subrequest to it, so the response has immutable headers, as in
  *     Workers: code that edits them in place fails here too, not only in production.
- * EDITOR_EMAILS is editor@example.com. SITE_URL is http://localhost:8765, the site's own preview
- * (`node tools/serve.js`), so existing photos and covers load from there; photos and covers saved
- * here exist only in the fake GitHub (the editor shows a cover saved in this visit from memory).
+ * EDITOR_EMAILS is editor@example.com. SITE_URL is http://localhost:8765 unless set, the site's own
+ * preview (`node tools/serve.js`), so existing photos, covers and the banner load from there;
+ * images saved here exist only in the fake GitHub (the editor shows a cover or banner saved in
+ * this visit from memory).
  *
  * Ctrl+C (SIGINT) or SIGTERM stops both servers; the in-memory saves are discarded.
  */
@@ -58,13 +63,14 @@ const NO_TOKEN = DEV_EMAIL.toLowerCase() === 'none';
 const EDITOR_EMAILS = 'editor@example.com';
 const TEAM_DOMAIN = 'dev.cloudflareaccess.com';
 const AUDIENCE = 'dev-aud';
-const SITE_URL = 'http://localhost:8765';
+const SITE_URL = parseSiteUrl(process.env.SITE_URL, 'http://localhost:8765');
 const GITHUB = { owner: 'TamApisak', repo: 'buddhist-dhamma', branch: 'main' };
 const SEED_PATHS = ['content/teachers.js', 'content/academic.js', 'content/club-journal.js', 'content/journals.js',
-  'content/media.js', 'content/activities.js', 'content/articles.js', 'content/teachings.js'];
-// Images the content files name: teacher photos, and the club journal's covers (the Worker checks
-// whether a cover is already stored, and deletes an issue's covers with it).
-const IMAGE_DIRS = ['assets/images/teachers', 'assets/images/journals'];
+  'content/media.js', 'content/activities.js', 'content/articles.js', 'content/teachings.js', 'content/home-banner.js'];
+// Images the content files name: teacher photos, the club journal's covers and the home page
+// banner (the Worker checks whether a cover or banner file is already stored, and deletes an
+// issue's covers with it).
+const IMAGE_DIRS = ['assets/images/teachers', 'assets/images/journals', 'assets/images/home'];
 
 // Headers that belong to one HTTP connection, not to the request itself.
 const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'te', 'trailer', 'upgrade']);
@@ -85,6 +91,17 @@ const CONTENT_TYPES = {
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
 };
+
+/** A local preview of the site (http://localhost:<port> or http://127.0.0.1:<port>), never another address. */
+function parseSiteUrl(value, fallback) {
+  if (value === undefined || value === '') return fallback;
+  const match = /^http:\/\/(?:localhost|127\.0\.0\.1):(\d{1,5})$/.exec(value);
+  const port = match ? Number(match[1]) : 0;
+  if (port < 1 || port > 65535) {
+    throw new Error(`SITE_URL must be a local preview such as http://localhost:8775 (port 1 to 65535), not "${value}"`);
+  }
+  return value;
+}
 
 function parsePort(value, fallback) {
   if (value === undefined || value === '') return fallback;

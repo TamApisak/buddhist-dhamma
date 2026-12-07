@@ -18,11 +18,15 @@ compared as it is read back (`articleBodyCheck`, `articleCanonicalText`; §7, §
 numbered lists past 999, stored HTML whose text would build other HTML, the extra radio option only where the Worker
 keeps the value (§7, §13), stored choices read as the form sends them, and numbers too large to save back (§8).
 Revised on 7 Dec 2026: the club's own journal (`content/club-journal.js`) as an eighth kind, each issue saved with its
-two cover files in one commit (§1, §5–§8, §10, §11.1, §12–§16).
+two cover files in one commit (§1, §5–§8, §10, §11.1, §12–§16). Revised again on 7 Dec 2026: the home page banner
+(`content/home-banner.js`) as a ninth kind, one entry saved with its two image files in one commit, never deleted
+(§1, §3, §5–§8, §10, §11.2, §12–§15).
 
 ## 1. Goal
 
 Club editors keep the site's content lists up to date without a developer:
+- the banner at the top of the home page, in `content/home-banner.js` (`window.HOME_BANNER`, one entry), with its two
+  image files under `assets/images/home/` (§11.2);
 - teacher biographies, in `content/teachers.js` (`window.TEACHERS`), with photos under `assets/images/teachers/`;
 - academic articles, in `content/academic.js` (`window.ACADEMIC`);
 - the club's own quarterly journal, in `content/club-journal.js` (`window.CLUB_JOURNAL`, page journals.html), with two
@@ -69,18 +73,20 @@ GitHub TamApisak/buddhist-dhamma (main) --push--> existing Pages workflow --> ht
 
 ## 3. Layout and build ownership
 
-Everything lives in `content-admin/`. The exceptions are the eight content files (seven converted by
+Everything lives in `content-admin/`. The exceptions are the nine content files (seven converted by
 `content-format.mjs convert`; `content/club-journal.js` was JSON from the start and took the admin lines into its
-header on 7 Dec 2026),
+header on 7 Dec 2026, and `content/home-banner.js` was written with `serializeContentFile` the same day),
 `.github/workflows/deploy-content-admin.yml`, the step "Check the content files the admin edits" in the site's
-`.github/workflows/deploy-pages.yml` (§15), and the display fixes in `js/main.js` and `index.html` (§2).
+`.github/workflows/deploy-pages.yml` (§15), the display fixes in `js/main.js` and `index.html` (§2), and the home
+page banner's display in `index.html`, `js/home.js` and `css/style.css` with its files in `assets/images/home/`
+(§11.2).
 
 | Path | Owner |
 |---|---|
 | `src/codec.js`, `src/text.js`, `src/validate.js`, `src/github.js` | core-data |
 | `dev/fake-github.mjs` | core-data |
 | `tools/content-format.mjs` and the conversion of the content files (§8 `KINDS`) | core-data |
-| `test/codec.test.mjs`, `test/text.test.mjs`, `test/validate.test.mjs`, `test/github.test.mjs`, `test/content-files.test.mjs`, `test/kinds.test.mjs`, `test/club-journal.test.mjs` | core-data |
+| `test/codec.test.mjs`, `test/text.test.mjs`, `test/validate.test.mjs`, `test/github.test.mjs`, `test/content-files.test.mjs`, `test/kinds.test.mjs`, `test/club-journal.test.mjs`, `test/home-banner.test.mjs` | core-data |
 | `src/index.js`, `src/app.js`, `src/auth.js`, `src/http.js`, `src/image.js`, `src/audit.js`, `src/audit-do.js` | core-app |
 | `dev/dev-access.mjs`, `dev/fake-audit.mjs` | core-app |
 | `test/auth.test.mjs`, `test/image.test.mjs`, `test/audit.test.mjs`, `test/api.test.mjs` | core-app |
@@ -93,7 +99,8 @@ header on 7 Dec 2026),
 
 Rules for every builder:
 - Touch only your own files. Never edit board files (`backend/`, `board*.html`, `js/board-*.js`, `css/board*.css`,
-  `content/board*.js`). Never edit the site's renderers or styles (the fixes listed in §2 are the one exception),
+  `content/board*.js`). Never edit the site's renderers or styles (the fixes listed in §2 and the banner's display,
+  §11.2, are the only exceptions),
   `README.md`, `.gitignore` or `.claude/`.
 - Run no git command that changes state: no add, commit, stash, checkout, reset or branch. Read-only git is fine.
 - Install and download nothing: no npm install and no npx. Node is at `~/.nvm/versions/node/v22.23.3/bin/node`
@@ -147,9 +154,10 @@ gets 503 `not_configured`. The UI page shows a Thai explanation.
    - if `Origin` is present, it must equal `https://<request host>`; in dev, the request's own origin;
    - if `Sec-Fetch-Site` is present, it must be `same-origin`;
    - any other request gets 403 `csrf`.
-4. Body limit: 1,000,000 bytes for `POST …/photo` and for `PUT /api/club-journal/:id`, which carries the issue's two
-   covers (`PHOTO_BODY_LIMIT`), and 600,000 bytes for other writes (`WRITE_BODY_LIMIT`), else 413 `too_large`. Read
-   the body with a limit, and do not trust `Content-Length` alone.
+4. Body limit: 1,000,000 bytes for `POST …/photo`, for `PUT /api/club-journal/:id`, which carries the issue's two
+   covers, and for `PUT /api/home-banner/banner`, which carries the banner's two files (`PHOTO_BODY_LIMIT`), and
+   600,000 bytes for other writes (`WRITE_BODY_LIMIT`), else 413 `too_large`. Read the body with a limit, and do not
+   trust `Content-Length` alone.
    - A save is largest when every field is at its maximum in Thai (3 bytes a character in UTF-8), every list is full
      and every link is 2,000 characters of Thai: about 401 KB for a teacher (30 source links) and about 452 KB for a
      journal, the largest kind (30 related articles, 30 links, and `url`, `currentUrl` and `archiveUrl`).
@@ -161,7 +169,10 @@ gets 503 `not_configured`. The UI page shows a Thai explanation.
      drops) takes a save closer to the limit; past it, the answer is 413 as for any other. A 512,000-byte photo is
      682,668 characters of base64, about 684 KB with the rest of its body. A club journal save is largest with both
      covers at 307,200 bytes (819,200 characters of base64 together) and every field at its maximum: about 826 KB,
-     which `test/club-journal.test.mjs` checks is under 90 percent of `PHOTO_BODY_LIMIT`.
+     which `test/club-journal.test.mjs` checks is under 90 percent of `PHOTO_BODY_LIMIT`. A banner save is largest with
+     its files at their caps (460,800 and 184,320 bytes, 860,160 characters of base64 together) and 600 Thai
+     characters of alt text: about 862 KB, which `test/home-banner.test.mjs` checks is under 90 percent of
+     `PHOTO_BODY_LIMIT` too.
 5. Rate limit: at most 60 writes per email in a rolling hour, counted by the audit log. Beyond that, 429
    `rate_limited`.
 6. Route:
@@ -202,10 +213,11 @@ All bodies are JSON. `hash` is the entry hash from §8. Every write that changes
 | `GET /api/academic` | | `{ items: [AcademicView] }` | |
 | `PUT /api/academic/:id` | `{ baseHash, item: AcademicInput }` | `{ item: AcademicView, commitUrl, created }` | a new article goes first |
 | `DELETE /api/academic/:id` | `{ baseHash }` | `{ commitUrl }` | |
-| `GET /api/<kind>` | | `{ items: [View] }` | `<kind>`: journals, media, activities, articles, teachings, club-journal |
+| `GET /api/<kind>` | | `{ items: [View] }` | `<kind>`: journals, media, activities, articles, teachings, club-journal, home-banner |
 | `PUT /api/<kind>/:id` | `{ baseHash, item: Input }` | `{ item: View, commitUrl, created }` | new media, activities, articles, teachings and club journal issues go first; a new journal goes last |
 | `PUT /api/club-journal/:id` | `{ baseHash, item: ClubJournalInput, cover: { image906, image453 } }` | as above | `cover` is required on create and may be left out on update (§11.1) |
-| `DELETE /api/<kind>/:id` | `{ baseHash }` | `{ commitUrl }` | a club journal issue's covers are deleted in the same commit |
+| `PUT /api/home-banner/banner` | `{ baseHash, item: HomeBannerInput, banner: { image2000, image1000 } }` | as above | the banner's only write: any other id, and every `DELETE`, gets 404 `not_found`; `banner` is required on create and may be left out on update (§11.2) |
+| `DELETE /api/<kind>/:id` | `{ baseHash }` | `{ commitUrl }` | a club journal issue's covers are deleted in the same commit; not for home-banner |
 | `GET /api/history?limit=50` | | `{ items: [{ at, email, kind, id, action, commitUrl }] }` | newest first, limit at most 100 |
 
 - `:id` must pass the id rule (§7), or the request gets 400 `invalid`.
@@ -228,8 +240,9 @@ All bodies are JSON. `hash` is the entry hash from §8. Every write that changes
   create as a create); when that result is exactly the stored entry, the answer is 200 with `commitUrl: null`
   (`created: false`) and nothing is committed. So the same save sent again after its answer was lost, by the UI's
   automatic retry or by the editor, never makes a duplicate or a false conflict. A different change still gets 409.
-  A club journal save that sends covers is the stored entry only when both cover files at the head are exactly the
-  ones sent (the same git blob ids, §10), so a new cover with unchanged fields is still a change.
+  A club journal save that sends covers, or a banner save that sends its files, is the stored entry only when both
+  files at the head are exactly the ones sent (the same git blob ids, §10), so a new image with unchanged fields is
+  still a change.
   `DELETE …/photo` on an entry that has no photo is likewise 200 with `commitUrl: null`, whatever the `baseHash`.
 - TeacherView:
   - every stored field except `bio` and `teaching`;
@@ -248,7 +261,12 @@ All bodies are JSON. `hash` is the entry hash from §8. Every write that changes
   - ActivityView: a stored `status: null` (worked out from the dates) is shown as `"auto"`;
   - ArticleView: `body` is replaced by `bodyText` and `bodyHasMarkup` (§9);
   - ClubJournalView: plus `coverUrl`, the small cover on the site (`SITE_URL + '/assets/images/journals/<id>-453.jpg'`),
-    or null for an id that fails the id rule.
+    or null for an id that fails the id rule;
+  - HomeBannerView: plus `imageUrl`, the small file on the site with its version and `admin=1`
+    (`SITE_URL + '/assets/images/home/banner-1000.jpg?v=<v>&admin=1'`, or `?admin=1` alone when the stored `v` is not
+    8 lowercase hex characters), or null for an id that fails the id rule. `admin=1` keeps the admin's link apart from
+    the home page's: in the minutes before the site redeploys, the admin may load a new version's link while the site
+    still has the old file, and no browser or cache then holds the old image under the link the home page uses.
 - JournalInput: `id`, `name`, `nameEn`, `office`, `issn`, `frequency`, `field`, `tci`, `language`, `scope`,
   `related[{title,link}]`, `links[{label,url}]`, `url`, `currentUrl`, `archiveUrl`, `checked`.
 - MediaInput: `id`, `type`, `title`, `speaker`, `duration`, `recorded`, `source`, `description`, `youtubeId` (a YouTube
@@ -265,6 +283,11 @@ All bodies are JSON. `hash` is the entry hash from §8. Every write that changes
   the stored values, which name the cover files.
   Then `year`, `months`, `scene` and `link`. The save's `cover` holds the two covers as base64 JPEGs, `image906`
   (906 × 1280) and `image453` (453 × 640), each at most 307,200 bytes (§11.1).
+- HomeBannerInput: `alt` only. The path's `:id` must be `banner` (`HOME_BANNER.id`); `item.id`, as for every kind, is
+  left out or equals it. `width`, `height` and `v` are not inputs: a save with new files sets them from the large
+  file (§11.2), and a save without keeps the stored values. The save's `banner` holds the two files as base64 JPEGs,
+  `image2000` (2000 px wide, 500 to 1333 px high) and `image1000` (1000 px wide, half as high, rounded), at most
+  460,800 and 184,320 bytes.
 - A new entry is never a sample: `CREATE_FIXED` in `src/app.js` sets `sample: false` on create, whatever the input
   says.
 
@@ -297,6 +320,10 @@ named `sources.2.url`. A journal's related link is named `related.2.link`, the f
 453 × 640) followed by the image check's message (§11, with "รูปภาพต้องมีขนาดไม่เกิน 300 KB" as its size limit) or by
 "ขนาดภาพไม่ตรง กรุณาเลือกภาพปกใหม่". A new or changed `link` to a file of the site that is not in the repository at the
 commit's head gets `fields.link`: "ไม่พบไฟล์นี้ในเว็บไซต์ กรุณาตรวจที่อยู่ไฟล์ หรือแจ้งผู้ดูแลระบบให้นำไฟล์ขึ้นเว็บไซต์ก่อน".
+A banner save's files are named `banner`: "กรุณาเลือกภาพแบนเนอร์" for a new banner without them, "ข้อมูลภาพแบนเนอร์ไม่ถูกต้อง
+กรุณาเลือกภาพใหม่" when `banner` is not an object, and "ภาพแบนเนอร์ขนาดกว้าง 2,000 พิกเซล: " (or 1,000) followed by the
+image check's message (§11, with "รูปภาพต้องมีขนาดไม่เกิน 450 KB" or 180 KB as its size limit and 2,000 pixels as its
+side limit) or by "ขนาดหรือสัดส่วนของภาพไม่ตรง กรุณาเลือกภาพใหม่".
 
 ## 7. Data rules (`src/validate.js`)
 
@@ -502,10 +529,17 @@ Club journal rules (`validateClubJournal`; the shared parts are in `public/rules
   300 characters; no part starts with a dot), free of secrets. A link kept exactly as stored is not checked again.
   That such a file is in the repository is checked by `src/app.js` at the commit's head (§6).
 
-Ids: 3–60 characters for journals and teachings, 3–80 for media, activities and articles, and at most 20 for the club
-journal, whose id is made as above.
+Home page banner rules (`validateHomeBanner`):
+- the id, on create only, must be `banner` (`HOME_BANNER.id` in `public/rules.js`), else `fields.id` "หน้าแรกมีภาพแบนเนอร์ได้
+  ภาพเดียว รหัสต้องเป็น banner" (the route takes no other id anyway, §6);
+- `alt`: required, at most 600 characters (`HOME_BANNER.altMax`), read as one line (`cleanLine`) and free of secrets,
+  "กรุณาใส่คำอธิบายภาพ". It is the image's text alternative: the text printed on the banner and what it shows;
+- `width`, `height` and `v` are kept as stored: only `src/app.js` sets them, from a new large file (§11.2).
 
-`validateTeacher(input, { existing, isCreate, id })`, `validateAcademic(...)` and the six above return one of:
+Ids: 3–60 characters for journals and teachings, 3–80 for media, activities and articles, and at most 20 for the club
+journal, whose id is made as above, and for the banner, whose id is `banner`.
+
+`validateTeacher(input, { existing, isCreate, id })`, `validateAcademic(...)` and the seven above return one of:
 - `{ ok: true, value }`, where `value` is the full entry to store, merged onto `existing`;
 - `{ ok: false, fields }`.
 
@@ -548,11 +582,13 @@ window.TEACHERS = [
   - Articles: id, title, topic, tags, author, teacher, source, sources, date, excerpt, image, featured, sample, body.
   - Teachings: id, pali, thai, source, topic.
   - Club journal: id, volume, number, year, months, scene, link.
+  - Home page banner: id, alt, width, height, v.
   Existing entries keep their key order. Only new entries are ordered.
 - `KINDS` maps each kind to its file and global: teachers (`content/teachers.js`, `TEACHERS`), academic
   (`content/academic.js`, `ACADEMIC`), journals (`content/journals.js`, `JOURNALS`), media (`content/media.js`,
   `MEDIA`), activities (`content/activities.js`, `ACTIVITIES`), articles (`content/articles.js`, `ARTICLES`),
-  teachings (`content/teachings.js`, `TEACHINGS`) and club-journal (`content/club-journal.js`, `CLUB_JOURNAL`).
+  teachings (`content/teachings.js`, `TEACHINGS`), club-journal (`content/club-journal.js`, `CLUB_JOURNAL`) and
+  home-banner (`content/home-banner.js`, `HOME_BANNER`).
 
 One-time conversion (`tools/content-format.mjs convert`):
 - Evaluate the current file in a `node:vm` context that has only `window = {}`.
@@ -569,12 +605,24 @@ One-time conversion (`tools/content-format.mjs convert`):
 `tools/content-format.mjs check` parses every file of `KINDS` with the codec. It prints `FAIL` and exits 1 only when
 a file cannot be read or the codec cannot parse it; the `FAIL` text then says to run
 `node content-admin/tools/content-format.mjs convert` if the file is old JavaScript. Everything else is a `WARN` line
-that never changes the exit code, because such content still works on the site:
+that never changes the exit code, because the site still works with such content (a banner `WARN` may leave the home
+page without its banner, or with an old one, but the rest of the site is untouched):
 - a file laid out differently from the canonical form: "the data is valid, but the layout differs from the canonical
   form at line N; the admin rewrites the file on its next save (or run: content-format.mjs convert)";
 - a header without the content-admin lines;
 - an invalid or repeated id (`idProblems`): the admin cannot save or delete that entry;
-- an entry an unchanged save would refuse (with the fields to fix) or rewrite (`saveProblems`).
+- an entry an unchanged save would refuse (with the fields to fix) or rewrite (`saveProblems`);
+- for `content/home-banner.js`, a banner the home page would show wrongly (`bannerProblems`, §11.2): more than one
+  entry, none with the id `banner` (an empty list included), image files missing or of the wrong size, or `width`,
+  `height` or `v` that do not match the large file.
+
+After the lines, Thai summaries say that no `WARN` stops a deploy: one for the banner's, `bannerProblems` and the
+`idProblems` of `content/home-banner.js` (the home page may show no banner, an empty box while it loads, or an old
+image until it is fixed; choosing a new image in the admin's "ภาพหน้าแรก" tab writes the files, the three fields and a
+missing entry `banner` again, while an extra entry or an id other than `banner` needs a hand edit, which the line then
+names, adding that the admin cannot save the banner while `banner` appears twice), and one for all the others (the
+content still shows, but the admin may not save or delete those entries until the fields named are fixed), which
+starts "WARN อื่น ๆ" when both are printed.
 
 Both deploy workflows run it (§15); of its findings, only a `FAIL` stops a deploy. `test/content-files.test.mjs` runs
 it too (§14).
@@ -751,8 +799,8 @@ The factory is `createRepoClient({ token, owner, repo, branch, fetchImpl = fetch
      - `existsAt(path)` says whether a file is there from its folder's listing (`GET /contents/{folder}?ref=`), without
        downloading it (used before deleting a photo or a cover: GitHub refuses to delete a missing path, and for a
        club journal link to a file of the site);
-     - `shaAt(path)` gives the file's git blob sha from the same listing, or null (used to see whether covers sent
-       again are stored exactly so, §6);
+     - `shaAt(path)` gives the file's git blob sha from the same listing, or null (used to see whether covers or
+       banner files sent again are stored exactly so, §6);
      - plan is `{ files: [{ path, text } | { path, base64 } | { path, delete: true }], result }`;
   4. for each base64 file, `POST /git/blobs` with `{ content, encoding: 'base64' }`;
   5. `POST /git/trees` with `{ base_tree, tree: [...] }`:
@@ -799,7 +847,8 @@ The factory is `createRepoClient({ token, owner, repo, branch, fetchImpl = fetch
 - Commit messages are Thai, tagged, and carry no personal data, for example:
   - `[content-admin] แก้ไขประวัติครูบาอาจารย์: luangpu-mun`;
   - `[content-admin] เพิ่มบทความวิชาการ: jmcr-9-3-836`;
-  - `[content-admin] เปลี่ยนรูปครูบาอาจารย์: luangpu-sao`.
+  - `[content-admin] เปลี่ยนรูปครูบาอาจารย์: luangpu-sao`;
+  - `[content-admin] แก้ไขภาพหน้าแรก: banner`.
 
 `dev/fake-github.mjs` exports `createFakeGitHub({ owner, repo, branch, files })`:
 - `files` maps a path to a string or Uint8Array;
@@ -867,8 +916,94 @@ not a separate action: they travel in the issue's own save and are committed wit
     the files sent (`shaAt`, §6), so a lost answer never commits twice;
   - deleting an issue deletes both covers in the same commit, each one that the folder listing shows.
 - After a save, the editor UI keeps the saved cover in the page (`state.localCovers`) and shows it in the list and the
-  form until the page is reloaded, because the site has it only after it redeploys.
+  form until the page is reloaded, because the site has it only after it redeploys; the form's caption says the site
+  changes within about 2–10 minutes. A save that changed nothing (the same files, answered "unchanged") keeps the
+  files it sent too, which are what the repository holds, with that note only when a copy from an earlier save in
+  this visit had it (the redeploy of that save may still be under way). For the banner, whose `v` shows that an
+  earlier copy is the image stored now, that copy simply stays (§11.2). While a save is under way, "ไม่ใช้ภาพนี้",
+  like picking an image, only shows the toast "กำลังบันทึก กรุณารอสักครู่" and is not kept for later: the save sends
+  the image it started with.
 - The audit log has one `create` or `update` entry per save, covers or not.
+
+### 11.2 Home page banner
+
+The home page opens with one banner (added on 7 Dec 2026). `content/home-banner.js` holds its one entry,
+`{ id: "banner", alt, width, height, v }`, and its two files are `assets/images/home/banner-2000.jpg` (2000 px wide)
+and `banner-1000.jpg` (1000 px wide), of the same shape. `width` and `height` are the large file's; `v` is the first
+8 characters of its git blob id. Like the covers, the files travel in the entry's own save and are committed with it.
+The entry is never deleted (§6), so the home page always has a banner unless the file is edited by hand.
+- On the site (`index.html`, `js/home.js`, `css/style.css`):
+  - `index.html` has an empty `<div class="home-banner" id="home-banner">` first in the hero section; while it is
+    empty, `:empty` gives it a 2:1 box, so a 2:1 banner (the shape the editor's hint recommends) does not move the
+    page when the image comes; a banner of another shape moves the content below it once. A `<noscript>` style hides
+    the box and gives the hero the top padding it has without a banner.
+  - `js/home.js` finds the entry whose id is `banner` (`HOME_BANNER.id`) before anything else (it does not need
+    `js/main.js`). With `width` and `height` whole numbers from 1 to 10,000, it adds one `<img>` with `width` and
+    `height`, `srcset` of the two files (`1000w`, `2000w`), `?v=<v>` on both links (when `v` is 8 lowercase hex
+    characters), `fetchpriority="high"` and no lazy loading (it is the page's largest image), and the `alt` text (or
+    the site's name when it is empty). Otherwise, or when the image fails to load, the box is hidden and the page
+    shows as it did without a banner; until `js/home.js` runs, though, the empty box keeps its 2:1 space, so on a
+    slow load the page moves up once. That is why `bannerProblems` warns when the entry is missing (§8), and why the
+    entry is never deleted.
+  - The box is as wide as the page's container (1200 px, with 1.25 rem on each side) and at most as wide as fits
+    `100vh - 10rem` of height at the image's shape (`--banner-ratio`), but not narrower than 18 rem, so the whole
+    image fits on the first screen under the header. It has rounded corners and a shadow; on a phone held upright (at most 679 px wide, portrait)
+    it runs edge to edge under the header, while a phone held sideways keeps the corners and shadow.
+  - `sizes` gives the same width as the CSS (with its height cap, at the image's shape), in px worked out from the
+    page's root font size, which the text-size buttons change (a `rem` in `sizes` would count the browser's default
+    font size instead). A change to the box's width or `@media` in `css/style.css` needs the same change in
+    `bannerSizes` in `js/home.js` (`test/home-banner.test.mjs` pins both: the `sizes` it writes, and the CSS rules it
+    copies, with the `--container` width and the `:empty` placeholder).
+  - `?v=` keeps a browser or cache from showing an older image with a newer entry: a page that has the new `alt`,
+    `width` and `height` never gets the old image kept under the same name. The host ignores the query, so the other
+    way round can happen for a few minutes after a change: a page that still has the old entry (a tab left open, or
+    the data file from a cache) gets the new image for a size it had not loaded yet. A new banner shows only when the
+    site redeploys, 2–10 minutes after the save, like any change (other images of the site keep their names and may
+    also wait out the 10-minute cache, §1).
+- Client side (`prepareBanner` in `public/app.js`):
+  - the editor picks a JPEG, PNG or WebP, at most 40 MB;
+  - a picture 1.5 to 4 times as wide as high keeps its whole shape. A wider one loses some of its left and right
+    sides, a higher one some of its top and bottom, around its middle, to the nearest allowed shape; a cut of more
+    than half a percent gets a note naming the sides cut and asking the editor to check that the text on the banner
+    is whole;
+  - a picture more than 4 times as wide as high, at least 1,000 px wide but less than 250 px high, would be less than
+    1,000 px wide after that cut: it is refused with "ภาพนี้กว้างเกิน 4 เท่าของความสูง …", which names the least height
+    (250 px); any other picture (after the cut) less than 1,000 px wide is refused ("ภาพนี้เล็กเกินไปสำหรับแบนเนอร์ …"),
+    and one less than 2,000 px wide gets a note that it may not look sharp on a large screen;
+  - every prepared picture gets a last note asking the editor to check the alt text below it against the new image
+    ("ตรวจคำอธิบายภาพด้านล่างให้ตรงกับภาพนี้ …"), because the alt text is the image for those who cannot see it;
+  - it is drawn on a white canvas 2000 px wide and 500 to 1333 px high, halving step by step first while it is more
+    than twice that size, and the 1000 px file (half as high, rounded) is drawn from that canvas;
+  - each is exported as JPEG at quality 0.9, then 0.85 and down to 0.55, until the large one is at most 460,800 bytes
+    (450 KB) and the small one at most 184,320 bytes (180 KB); a file still larger is refused;
+  - the save sends both as base64 in `banner: { image2000, image1000 }` (§6). The form shows the two files' sizes
+    before the save.
+- Server side (`readBanner` in `src/app.js`):
+  - each file goes through `parseImageUpload` (§11) with its byte cap and a side limit of 2,000 px; the large one must
+    be 2000 px wide and 500 to 1333 px high (`HOME_BANNER.minHeight`, `maxHeight`), the small one 1000 px wide and
+    exactly half as high, rounded (`bannerSmallHeight`);
+  - the first save of the banner needs both; an update without `banner` keeps the stored files, `width`, `height`
+    and `v`;
+  - with new files, the entry gets the large file's `width` and `height` and the new `v`, and the commit writes the
+    content file and both files (§10), keeping their names;
+  - a save sent again with the same files is unchanged only when both files at the head have the git blob ids of
+    the files sent (`shaAt`, §6), so a lost answer never commits twice.
+- After a save, the editor UI keeps the saved banner in the page (`state.localCovers`, under `home-banner/banner`),
+  with the `v` of the save's answer, and shows it until the page is reloaded, because the site has it only after it
+  redeploys. When the entry, fetched again, has another `v` (a banner saved since, in another tab or by another
+  editor), the copy in memory is dropped and the site's image shows (`localCoverOf`). A save that changed nothing
+  keeps the files it sent, without the 2–10 minute note, unless a copy saved earlier in this visit has the same `v`:
+  that copy stays, with its note (§11.1).
+- The audit log has one `create` or `update` entry per save, with new files or not.
+- `content-format.mjs check` checks the entry like the others (§8) and, with `bannerProblems`, that the file and the
+  images agree: one entry (an empty list gets a `WARN` too), the id `banner`, the large file 2000 px wide and 500 to 1333 px high with the entry's
+  `width` and `height`, `v` the first 8 characters of its git blob id, and the small file 1000 px wide and half as
+  high. Each finding is a `WARN`, so it never stops a deploy, and it says what to fix. A large file that breaks the
+  rules gets a line saying it must be replaced, and no value is taken from it (its size and id would be wrong values
+  to copy): the entry's `width`, `height` and `v` are then checked against the rules alone (2000, 500 to 1333, 8
+  characters 0-9 or a-f), and the small file against the entry's `height`. A new image
+  saved through the admin sets them all; after replacing the files by hand, set `height` and `v` as the file's header
+  says (`git hash-object assets/images/home/banner-2000.jpg`, first 8 characters).
 
 ## 12. Audit log and rate limit
 
@@ -894,7 +1029,7 @@ The other files:
 
 In use:
 - The app gets the stub with `env.AUDIT.get(env.AUDIT.idFromName('main'))`.
-- `kind` is one of the eight kinds of §8 (`KINDS` in `src/audit.js`), and `action` one of `create`, `update`,
+- `kind` is one of the nine kinds of §8 (`KINDS` in `src/audit.js`), and `action` one of `create`, `update`,
   `delete`, `photo`, `photo-delete`.
 - An audit failure after a successful commit is logged. It does not turn the save into an error.
 
@@ -908,14 +1043,19 @@ General:
 Screens:
 - **Header:** "ระบบผู้ดูแลเนื้อหา", the club name, the signed-in email, "ดูเว็บไซต์" (SITE_URL), and "ออกจากระบบ"
   (`/cdn-cgi/access/logout`).
-- **Tabs:** ครูบาอาจารย์ / บทความวิชาการ / วารสารชมรม / วารสารวิชาการ / สื่อธรรมะ / กิจกรรม / บทความธรรมะ / พุทธพจน์ /
-  ประวัติการแก้ไข (three rows of three equal columns, one row of all nine from 1100 px, each label on one line).
+- **Tabs:** ภาพหน้าแรก / ครูบาอาจารย์ / บทความวิชาการ / วารสารชมรม / วารสารวิชาการ / สื่อธรรมะ / กิจกรรม / บทความธรรมะ /
+  พุทธพจน์ / ประวัติการแก้ไข (three rows of three equal columns with ประวัติการแก้ไข across a fourth row, and two rows of
+  five from 760 px; ten labels do not fit one row of the 1,040 px page).
+- **Single entry:** the home page banner is one entry, so its tab (`#/home-banner`) opens its form at once
+  (`single` in `KINDS`): a plain heading "ภาพหน้าแรก" with an intro line, no list, no back link and no delete panel. A
+  form address of it (`#/home-banner/…`) goes to `#/home-banner`, and after a save the form stays there.
 - **List:** a card per entry, with its name or title, a status badge (มีประวัติแล้ว / รอประวัติ), a photo
   thumbnail, and "แก้ไข". A primary "+ เพิ่มครูบาอาจารย์" / "+ เพิ่มบทความ" button.
   - The other kinds share one card (`entryCard`): the name or title, a short line of details, a "ตัวอย่าง" badge for
     an entry with `sample: true`, and "แก้ไข". Each kind's form is declared in `public/app.js` (`KINDS` and its
     field specs); field types include a YouTube link (`youtube`), a site-or-https link (`sitelink`), an article
-    body (`article`), an https-or-`assets/` link (`issuelink`) and a cover (`cover`, §11.1). Optional spec keys:
+    body (`article`), an https-or-`assets/` link (`issuelink`) and an image saved with the entry (`cover`, §11.1 and
+    §11.2). Optional spec keys:
     `requiredIf(item)` adds "(จำเป็น)" to the label for the entries it holds for (`validate()` has the rule itself),
     `onlyIf(item)` shows and sends the field only for those entries, `fixed` shows a saved entry's value as plain text
     that is not sent, and `problem(n)` gives an `int` field the message for a number it does not allow. A form section
@@ -982,11 +1122,14 @@ Screens:
   "กำลังเตรียมภาพปก กรุณารอสักครู่แล้วกดบันทึกอีกครั้ง", and a new issue cannot be saved without one ("กรุณาเลือกภาพปก"). The
   automatic retry sends it again, and it stays through "โหลดข้อมูลล่าสุด": the 409 alert then adds "ภาพปกที่เลือกไว้จะยังอยู่
   ไม่ต้องเลือกใหม่".
+  The home page banner has the same field (`IMAGE_FIELDS` in `public/app.js` gives each kind its noun, request key,
+  hint, `prepare` and `body`), with "ภาพแบนเนอร์" in place of "ภาพปก" in every text above. Its two images sit one above
+  the other, each at its own shape and never cut in the frame, and an empty frame is 2:1 (§11.2).
 - **After a save:** a toast "บันทึกแล้ว เว็บไซต์จะอัปเดตภายในราว 2–10 นาที", with a link to the public page
   (`teacher.html?id=<id>` for a compiled teacher, `teachers.html` for a pending one, `academic.html#<id>` for an
   article, `journals.html#<id>` for a journal, `journals.html#cj-year-<volume>` (that volume's shelf) for a club
   journal issue, `article.html?id=<id>` for a Dhamma article, `media.html` for media,
-  `activities.html` for an activity, and the home page for a teaching). For an activity that activities.html lists as
+  `activities.html` for an activity, and the home page for a teaching or the banner). For an activity that activities.html lists as
   past (status `past`, or status `auto` with its last day, `endDate` or else `date`, before today in Thailand), the
   link goes to `activities.html?tab=past`, which opens that page's "กิจกรรมที่ผ่านมา" tab.
 - **Toasts:** one at a time (a new one replaces the old), at the bottom of the screen, just above the sticky save bar
@@ -1089,6 +1232,13 @@ Club journal (sections "ข้อมูลฉบับ", "ภาพปกแล�
 | scene | คำบรรยายภาพปก | บรรยายสั้น ๆ ว่าบนปกเป็นภาพอะไร … ใช้อธิบายภาพปกให้ผู้ที่มองไม่เห็นภาพ |
 | link | ลิงก์อ่านฉบับเต็ม (ถ้ามี) | ลิงก์ https:// ของไฟล์ PDF หรือหน้าที่เปิดอ่านฉบับนี้ได้ หรือที่อยู่ไฟล์ในเว็บไซต์ที่ขึ้นต้นด้วย assets/ … |
 
+Home page banner (one section, "ภาพแบนเนอร์และคำอธิบายภาพ"):
+
+| Field | Label | Hint |
+|---|---|---|
+| banner | ภาพแบนเนอร์ | ใช้ไฟล์ JPG, PNG หรือ WebP ของภาพแนวนอนที่กว้างอย่างน้อย 1,000 และสูงอย่างน้อย 250 พิกเซล แนะนำภาพที่กว้าง 2 เท่าของความสูง ขนาด 2,000 × 1,000 พิกเซลขึ้นไป ระบบจะย่อเป็น 2 ขนาด … |
+| alt | คำอธิบายภาพ | ใส่ข้อความที่พิมพ์อยู่บนภาพให้ครบ และบอกสั้น ๆ ว่าในภาพมีอะไร ผู้ที่มองไม่เห็นภาพจะได้ยินข้อความนี้แทนภาพ เมื่อเปลี่ยนภาพ อย่าลืมแก้คำอธิบายภาพให้ตรงกับภาพใหม่ |
+
 ## 14. Local development and tests
 
 - `dev/dev-access.mjs` exports `createDevAccess({ teamDomain = 'dev.cloudflareaccess.com', audience = 'dev-aud' })`.
@@ -1113,12 +1263,15 @@ Club journal (sections "ข้อมูลฉบับ", "ภาพปกแล�
   - the real app;
   - dev Access, signing a token for `DEV_EMAIL` (default `editor@example.com`) on every request;
   - `EDITOR_EMAILS = editor@example.com`;
-  - a fake GitHub seeded from the working tree's eight content files (`SEED_PATHS`: teachers, academic, journals,
-    media, activities, articles, teachings and club-journal) and the images in `assets/images/teachers/` and
-    `assets/images/journals/` (`IMAGE_DIRS`, so the folder listings of §10 see them), with writes kept in memory only;
+  - a fake GitHub seeded from the working tree's nine content files (`SEED_PATHS`: teachers, academic, journals,
+    media, activities, articles, teachings, club-journal and home-banner) and the images in `assets/images/teachers/`,
+    `assets/images/journals/` and `assets/images/home/` (`IMAGE_DIRS`, so the folder listings of §10 see them), with
+    writes kept in memory only;
   - a fake audit;
   - assets served from `public/`.
-  - `DEV_EMAIL=other@example.com` simulates a non-editor. The site URL in dev is `http://localhost:8765`.
+  - `DEV_EMAIL=other@example.com` simulates a non-editor. The site URL in dev is `http://localhost:8765`, the site's
+    own preview (`node tools/serve.js`); `SITE_URL=http://localhost:<port>` (or `http://127.0.0.1:<port>`, nothing
+    else) takes the images from another local preview, such as one of a git worktree.
 - Tests use `node:test` and run on Node 22 and 20: `node content-admin/tools/run-tests.mjs`.
   - `test/api.test.mjs` drives `createApp` end to end with the fakes. It covers every route and every error code,
     CSRF, the size limits, the rate limit, and conflicts. It also checks commit contents: no email in any commit
@@ -1126,7 +1279,7 @@ Club journal (sections "ข้อมูลฉบับ", "ภาพปกแล�
     several other commits on top (a save, a photo and a delete each report their own commit and audit entry);
     repeated saves; `ctx.waitUntil`; a hand-added photo of several MB; an entry with a secret-looking value stored by
     hand that stays saveable; the photo note's normalization; the markup flags of a `<p>` with attributes.
-  - `test/content-files.test.mjs` checks that each of the eight real content files (`KINDS`) parses with the codec,
+  - `test/content-files.test.mjs` checks that each of the nine real content files (`KINDS`) parses with the codec,
     that a browser running it sees exactly the parsed data, and that it passes `node --check`; and that
     `content-format.mjs check` exits 0 with an `OK` line for every file. That is only what the site and the admin
     need to read the files: the admin's deploy workflow runs the tests, and anything a hand edit may leave behind that
@@ -1163,7 +1316,7 @@ Club journal (sections "ข้อมูลฉบับ", "ภาพปกแล�
     article or journal cannot take an id written out in its page, in the page's script or in js/main.js (§7). And it
     builds the largest valid save of every kind: each must be under 80 percent of `WRITE_BODY_LIMIT`, the teacher
     about 401 KB and the journal, the largest kind, about 452 KB; so must the largest valid save of an article body
-    of 3-byte spaces, about 285 KB (§5). (The club journal's counts there without its covers.)
+    of 3-byte spaces, about 285 KB (§5). (The club journal's and the banner's count there without their images.)
   - `test/club-journal.test.mjs` covers the club journal on `test/fixtures/club-journal.js`, a copy of 7 Dec 2026:
     the id and year rules, links (https or a file under `assets/`, a link kept as stored), every field's message as
     the form shows it, an update that keeps the volume and number, months kept as stored, and every issue saving
@@ -1173,6 +1326,31 @@ Club journal (sections "ข้อมูลฉบับ", "ภาพปกแล�
     409), a link to a file that is not there, a delete that takes the covers with it, the body limit of its PUT
     (`PHOTO_BODY_LIMIT`, while other saves keep theirs), the largest valid save (about 826 KB, under 90 percent of
     `PHOTO_BODY_LIMIT`, §5), and that a cover's git blob id is the one the folder listing gives (§6).
+  - `test/home-banner.test.mjs` covers the home page banner on `test/fixtures/home-banner.js`, a copy of 7 Dec 2026:
+    the shape rules in `public/rules.js`, the alt text (required, 600 characters, one line, no secrets), an update
+    that keeps `width`, `height` and `v`, the id `banner` on create, the entry saving unchanged; and the API end to
+    end: the list with `imageUrl`, an alt-only save that keeps the files, a new image in one commit with its size and
+    version, the image checks (both needed on create, JPEG, widths, heights in range and half as high, the byte
+    caps), no other id and no delete, 409s, a first save after the file was emptied by hand, the body limit of its
+    PUT to the byte (and a teaching's one byte past `WRITE_BODY_LIMIT`), the largest valid save (about 862 KB, under
+    90 percent of `PHOTO_BODY_LIMIT`, §5); the site: `js/home.js` run in `node:vm` on a stub page (the entry
+    `banner` with both files, `?v=`, size, alt text and `sizes` at two font sizes, `sizes` set before `srcset`, the
+    box hidden when the image fails or the entry is missing or unusable), `index.html` loading the data first (both
+    scripts deferred, attributes in any order) with its empty box and its `<noscript>` style (read word for word, its
+    padding equal to `css/style.css`), four rules of `css/style.css` read word for word (`--container`, the start of
+    the `.home-banner` rule: `position`, `z-index` and the width `bannerSizes` copies, the `:empty` placeholder, and
+    the upright-phone `@media` with its width), and a banner saved through the API shown with the files it committed;
+    and
+    `bannerProblems` on image files made in a temporary folder (never the live ones), an empty list and a large file
+    of the wrong size included, and `check` itself on the frozen fixtures with such files (no `WARN` for a banner that
+    matches them, the banner's own summary line, and the hand edit named only for an extra or misnamed entry).
+    These tests read the live `index.html`, `js/home.js` and `css/style.css`. The pairs to change together: the
+    `.hero-inner` `padding-top` and the `<noscript>` style in `index.html`; the `.home-banner` width, `--container`
+    and the upright-phone `@media` and `bannerSizes` in `js/home.js` (and the rules this test pins); the `:empty`
+    placeholder and this test; `HOME_BANNER` and the file names `js/home.js` builds. The box (`id`, its class, no
+    `hidden` or `style`, empty), the two deferred scripts in that order, the `<noscript>` style and the four pinned
+    rules (spacing, `position: relative` and `z-index: 1` included) must stay as the test reads them, or the admin's
+    next deploy stops at its tests.
   - `test/text.test.mjs` (the bio and teaching HTML: escaping, the paragraphs read back, the references a browser
     decodes, and `hasMarkup` for tags, tags a browser reads otherwise and end tags it ends at the same `>` (quotes of
     either kind, a `<` inside an attribute, a line break with an unclosed quote), and plain paragraphs the text form
@@ -1246,7 +1424,7 @@ Club journal (sections "ข้อมูลฉบับ", "ภาพปกแล�
     every deploy. Do it when the workflow is next edited with network access, with a `# vX.Y.Z` comment on each.
 - The site's Pages workflow (`.github/workflows/deploy-pages.yml`) deploys the site on every push to main, and it never
   publishes `content-admin/`. Its step "Check the content files the admin edits" runs
-  `node content-admin/tools/content-format.mjs check` (§8) on all eight content files before the site files are
+  `node content-admin/tools/content-format.mjs check` (§8) on all nine content files before the site files are
   collected: a `FAIL` (a file that cannot be read or parsed) stops the site deploy until the file is fixed; `WARN`
   lines do not.
 - Verify against the current docs before writing:

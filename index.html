@@ -24,12 +24,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Thai:wght@500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
+  <noscript><style>#home-banner { display: none; } #home-banner + .hero-inner { padding-top: clamp(3rem, 7vw, 5.5rem); }</style></noscript>
   <script>(function(){try{var s=localStorage.getItem('pdk-text-size');if(s&&/^(s|m|l|xl)$/.test(s))document.documentElement.setAttribute('data-text-size',s);}catch(e){}})();</script>
   <script src="content/site.js" defer></script>
   <script src="js/main.js" defer></script>
   <script src="content/teachings.js" defer></script>
   <script src="content/articles.js" defer></script>
   <script src="content/activities.js" defer></script>
+  <script src="content/home-banner.js" defer></script>
   <script src="js/home.js" defer></script>
 </head>
 <body data-page="home">
@@ -39,6 +41,10 @@
   <main id="main">
 
     <section class="hero" aria-labelledby="hero-title">
+      <!-- ภาพแบนเนอร์บนสุด: js/home.js ใส่ภาพจาก content/home-banner.js (เปลี่ยนได้ที่ระบบผู้ดูแลเนื้อหา แท็บ "ภาพหน้าแรก")
+           ระหว่างรอ กล่องว่างจองที่ไว้ตามสัดส่วน 2:1 (ภาพสัดส่วนอื่นทำให้เนื้อหาขยับครั้งเดียวตอนภาพเข้า)
+           ห้ามใส่อะไรไว้ในกล่อง แม้แต่ช่องว่าง (css/style.css ใช้ :empty) -->
+      <div class="home-banner" id="home-banner"></div>
       <div class="container hero-inner">
         <p class="hero-kicker"><img data-site-logo src="assets/logo-placeholder.svg" alt="" width="40" height="40">ชมรมญาติธรรม พุทธธรรมกรรมฐาน</p>
         <h1 id="hero-title">เรียนรู้ธรรมะ ฝึกใจให้สงบ<br>ร่วมสร้างประโยชน์แก่สังคม</h1>

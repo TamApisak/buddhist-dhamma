@@ -467,13 +467,40 @@ body.nav-open .site-header { background: var(--ivory); }
     radial-gradient(1100px 560px at 88% -8%, rgba(217, 194, 143, .38), transparent 62%),
     radial-gradient(900px 520px at -5% 100%, rgba(220, 231, 222, .95), transparent 60%),
     var(--ivory);
-  padding-top: clamp(3rem, 7vw, 5.5rem);
 }
 .hero-inner {
   position: relative;
   z-index: 1;
   max-width: 820px;
+  padding-top: clamp(3rem, 7vw, 5.5rem);   /* ค่าเดียวกันอยู่ใน <noscript> ของ index.html ด้วย */
   padding-bottom: clamp(11rem, 26vw, 17rem);
+}
+/* ภาพแบนเนอร์บนสุดของหน้าแรก (js/home.js ใส่ภาพจาก content/home-banner.js)
+   กว้างเท่าคอลัมน์เนื้อหา และแคบลงบนจอเตี้ยให้ทั้งภาพอยู่ในจอแรก (--banner-ratio = กว้าง ÷ สูง ของภาพ)
+   ภาพแสดงตามสัดส่วนจริงเสมอ ห้ามใช้ object-fit หรือกำหนดความสูงตายตัว
+   ห้ามตั้ง display ให้ .home-banner: js/home.js ซ่อนกล่องด้วย hidden เมื่อไม่มีภาพหรือเปิดภาพไม่ได้
+   ถ้าแก้ความกว้างหรือ @media ของกล่องนี้ ต้องแก้ bannerSizes ใน js/home.js ให้ตรงกันด้วย */
+.home-banner {
+  position: relative;
+  z-index: 1;
+  width: min(100% - 2.5rem, var(--container), max(18rem, (100vh - 10rem) * var(--banner-ratio, 2)));
+  margin: clamp(1rem, 2.5vw, 1.75rem) auto 0;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--ivory-3);
+  box-shadow: var(--shadow-md);
+}
+.home-banner:empty { aspect-ratio: 2 / 1; }   /* จองที่ไว้ก่อน js/home.js ใส่ภาพ (ภาพสัดส่วนอื่นทำให้เนื้อหาขยับครั้งเดียวตอนภาพเข้า) */
+.home-banner img { width: 100%; }
+.home-banner:not([hidden]) + .hero-inner { padding-top: clamp(2rem, 5vw, 3.5rem); }
+/* มือถือแนวตั้ง: เต็มความกว้างจอ ชิดใต้แถบเมนู (แนวนอนจอเตี้ย กล่องแคบกว่าจอ จึงคงมุมโค้งและเงาไว้) */
+@media (max-width: 679px) and (orientation: portrait) {
+  .home-banner {
+    width: min(100%, max(18rem, (100vh - 10rem) * var(--banner-ratio, 2)));
+    margin-top: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
 }
 .hero-kicker {
   display: inline-flex;

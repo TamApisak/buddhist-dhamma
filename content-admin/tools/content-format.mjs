@@ -2,7 +2,7 @@
 /**
  * Format tool for the content files the admin edits (KINDS in src/codec.js, DESIGN.md §8):
  * content/teachers.js, academic.js, journals.js, media.js, activities.js, articles.js, teachings.js,
- * club-journal.js.
+ * club-journal.js, home-banner.js.
  *
  *   node content-admin/tools/content-format.mjs check
  *       Parses every file with the codec (src/codec.js). Exits 1 (FAIL) only when a file cannot
@@ -14,6 +14,9 @@
  *       valid or appears twice (the admin cannot save or delete that entry), and an entry the
  *       admin could not save as it is (with the fields to fix) or would rewrite on its next save,
  *       found by running every entry through the admin's validator as an unchanged save would.
+ *       For the home page banner also (bannerProblems): more than one entry, no entry "banner"
+ *       (an empty list included), and a width, height or v that does not describe its image
+ *       files, or a missing file; a Thai line after them says what that does to the home page.
  *   node content-admin/tools/content-format.mjs convert [--dry-run]
  *       Rewrites both files in the canonical form. The one-time conversion of the hand-written
  *       JavaScript files: evaluates each file in a node:vm context that has only `window = {}`,
@@ -26,16 +29,19 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import vm from 'node:vm';
+import { HOME_BANNER, bannerSmallHeight } from '../public/rules.js';
 import { FormatError, KINDS, parseContentFile, serializeContentFile } from '../src/codec.js';
+import { jpegDimensions } from '../src/image.js';
 import { articleHtmlToText, paragraphsToText } from '../src/text.js';
 import {
-  validateAcademic, validateActivity, validateArticle, validateClubJournal, validateId, validateJournal, validateMedia,
-  validateTeacher, validateTeaching,
+  validateAcademic, validateActivity, validateArticle, validateClubJournal, validateHomeBanner, validateId, validateJournal,
+  validateMedia, validateTeacher, validateTeaching,
 } from '../src/validate.js';
 
 /** The admin's validator for each content file, by its global name. */
@@ -48,6 +54,7 @@ const VALIDATORS = Object.freeze({
   ARTICLES: validateArticle,
   TEACHINGS: validateTeaching,
   CLUB_JOURNAL: validateClubJournal,
+  HOME_BANNER: validateHomeBanner,
 });
 
 export const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -400,6 +407,83 @@ export function saveProblems(globalName, items) {
   return problems;
 }
 
+/** The git blob id of a file's bytes, as `git hash-object` gives it. */
+function gitBlobSha(bytes) {
+  return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+}
+
+/**
+ * What a hand edit of the home page banner may leave wrong (DESIGN.md §11.2): [{ id, problem }].
+ * The site shows, and the admin edits, only the entry "banner". Its width and height must be the
+ * size of assets/images/home/banner-2000.jpg (banner-1000.jpg half as large), or the page reserves
+ * the wrong space for it, and its v the start of that file's git blob id, or a browser may keep
+ * an old image it has under the same name. An empty list is a problem too: index.html keeps the
+ * banner's box, which shows empty while the page loads and then closes, moving the page up.
+ * `root` is the repository root, where the image files are read.
+ */
+export function bannerProblems(items, root) {
+  const { id: bannerId, files: [large, small], minHeight, maxHeight } = HOME_BANNER;
+  const problems = [];
+  if (items.length > 1) {
+    problems.push({ id: 'the file', problem: `it has ${items.length} entries, but the home page shows and the admin edits only the entry "${bannerId}"; remove the others` });
+  }
+  const entry = items.find((e) => e.id === bannerId);
+  if (!entry) {
+    problems.push({ id: 'the file', problem: `no entry has the id "${bannerId}", so the home page shows no banner, and while it loads `
+      + 'it may show an empty box that then closes, moving the page up; choose an image in the admin\'s tab "ภาพหน้าแรก" to set the banner again' });
+    return problems;
+  }
+  const say = (problem) => problems.push({ id: bannerId, problem });
+  const show = (value) => (value === undefined ? 'missing' : JSON.stringify(value));
+  const open = (file) => {
+    const rel = `assets/images/home/${bannerId}-${file.width}.jpg`;
+    let bytes = null;
+    try {
+      bytes = readFileSync(path.join(root, rel));
+    } catch {
+      say(`${rel} is missing, so screens that use it show no banner`);
+      return { rel, bytes: null, size: null };
+    }
+    const size = jpegDimensions(new Uint8Array(bytes));
+    if (!size) say(`${rel} is not a JPEG whose size can be read`);
+    return { rel, bytes, size };
+  };
+  const big = open(large);
+  // The entry and the small file are measured against the large file only when it keeps the rules;
+  // one that breaks them must be replaced first, so the values it would give are not offered.
+  const fits = Boolean(big.size) && big.size.width === large.width
+    && big.size.height >= minHeight && big.size.height <= maxHeight;
+  if (big.size && !fits) {
+    say(`${big.rel} is ${big.size.width} × ${big.size.height} px; it must be ${large.width} px wide and ${minHeight} to ${maxHeight} px high`
+      + ' (choose the image again in the admin\'s tab "ภาพหน้าแรก")');
+  }
+  if (fits) {
+    const { width, height } = big.size;
+    if (entry.width !== width) say(`width is ${show(entry.width)}; it should be ${width}, the width of ${big.rel}`);
+    if (entry.height !== height) say(`height is ${show(entry.height)}; it should be ${height}, the height of ${big.rel}`);
+  } else {
+    if (entry.width !== large.width) say(`width is ${show(entry.width)}; it should be ${large.width}`);
+    if (!Number.isInteger(entry.height) || entry.height < minHeight || entry.height > maxHeight) {
+      say(`height is ${show(entry.height)}; it should be the height of ${big.rel}, ${minHeight} to ${maxHeight}`);
+    }
+  }
+  if (fits) {
+    const v = gitBlobSha(big.bytes).slice(0, 8);
+    if (entry.v !== v) say(`v is ${show(entry.v)}; it should be "${v}" (the start of git hash-object ${big.rel}), or a browser may keep showing an old image`);
+  } else if (typeof entry.v !== 'string' || !/^[0-9a-f]{8}$/.test(entry.v)) {
+    say(`v is ${show(entry.v)}; it should be the first 8 characters of git hash-object ${big.rel}`);
+  }
+  const little = open(small);
+  const bigHeight = fits ? big.size.height : entry.height;
+  if (little.size && Number.isInteger(bigHeight) && bigHeight >= minHeight && bigHeight <= maxHeight) {
+    const want = bannerSmallHeight(bigHeight);
+    if (little.size.width !== small.width || little.size.height !== want) {
+      say(`${little.rel} is ${little.size.width} × ${little.size.height} px; it should be ${small.width} × ${want}, half the large file`);
+    }
+  }
+  return problems;
+}
+
 function nodeCheck(file) {
   const run = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
   return { ok: run.status === 0, output: (run.stderr || run.stdout || '').trim() };
@@ -408,6 +492,8 @@ function nodeCheck(file) {
 function runCheck(root) {
   let failed = 0;
   let warned = 0;
+  let bannerWarned = 0;
+  let bannerByHand = false;
   const warn = (rel, text) => {
     warned++;
     console.log(`WARN  ${rel}: ${text}`);
@@ -432,11 +518,36 @@ function runCheck(root) {
     if (!result.header.includes(ADMIN_LINES[0])) {
       warn(rel, 'the header no longer says that the file is edited through the content admin (ADMIN_LINES in content-format.mjs)');
     }
-    for (const { id, problem } of idProblems(kind, result.items)) warn(rel, `${id}: ${problem}`);
+    const ids = idProblems(kind, result.items);
+    for (const { id, problem } of ids) warn(rel, `${id}: ${problem}`);
+    if (kind === 'home-banner') {
+      // An id other than "banner", or "banner" twice, changes what the home page shows too.
+      bannerWarned += ids.length;
+      // A new image only writes the entry "banner": any other entry stays until it is removed by hand.
+      bannerByHand = ids.length > 0 || result.items.length > 1
+        || result.items.some((item) => item?.id !== HOME_BANNER.id);
+    }
     for (const { id, problem } of saveProblems(global, result.items)) warn(rel, `${id}: ${problem}`);
+    if (kind === 'home-banner') {
+      for (const { id, problem } of bannerProblems(result.items, root)) {
+        bannerWarned++;
+        warn(rel, `${id}: ${problem}`);
+      }
+    }
   }
-  if (warned) {
-    console.log('WARN ไม่ทำให้การนำเว็บขึ้นหยุด และเนื้อหายังแสดงบนเว็บไซต์ได้ตามปกติ แต่ควรแก้: รายการที่มี WARN ระบบผู้ดูแลเนื้อหาอาจบันทึกหรือลบไม่ได้จนกว่าจะแก้ช่องที่ระบุ / warnings only');
+  // The banner's warnings change what the home page shows, so they get their own line; the
+  // general line is for the others ("อื่น ๆ" when both are there).
+  if (bannerWarned) {
+    console.log('WARN ของ content/home-banner.js ไม่ทำให้การนำเว็บขึ้นหยุด แต่หน้าแรกอาจไม่แสดงภาพแบนเนอร์ แสดงกล่องว่างระหว่างโหลด'
+      + ' หรือแสดงภาพเก่า จนกว่าจะแก้ตามที่แจ้ง: ไฟล์ภาพ width height v และรายการ "banner" ที่หายไป แก้ได้โดยเลือกภาพใหม่'
+      + ' ในระบบผู้ดูแลเนื้อหา แท็บ "ภาพหน้าแรก"'
+      + (bannerByHand ? ' ส่วนรายการที่เกิน 1 รายการหรือรหัสที่ไม่ใช่ "banner" ต้องแก้ไฟล์ด้วยมือให้เหลือรายการ "banner" รายการเดียว'
+        + ' (ระหว่างที่รหัส banner ซ้ำ ระบบบันทึกภาพหน้าแรกไม่ได้)' : '')
+      + ' / the home page banner may not show as intended');
+  }
+  if (warned > bannerWarned) {
+    console.log(`WARN${bannerWarned ? ' อื่น ๆ' : ''} ไม่ทำให้การนำเว็บขึ้นหยุด และเนื้อหายังแสดงบนเว็บไซต์ได้ตามปกติ แต่ควรแก้:`
+      + ' รายการที่มี WARN ระบบผู้ดูแลเนื้อหาอาจบันทึกหรือลบไม่ได้จนกว่าจะแก้ช่องที่ระบุ / warnings only');
   }
   if (failed) {
     console.log('FAIL: ระบบผู้ดูแลเนื้อหาอ่านไฟล์ที่แจ้ง FAIL ไม่ได้ และเว็บไซต์จะไม่อัปเดตจนกว่าจะแก้ไฟล์ให้ถูกต้อง'
