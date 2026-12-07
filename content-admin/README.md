@@ -121,7 +121,7 @@ workflow `.github/workflows/deploy-content-admin.yml` ทำงานเมื�
 
 ข้อควรรู้
 
-- commit ของผู้แก้ไขแตะเฉพาะ `content/`, `assets/images/teachers/` และ `assets/images/journals/` จึงไม่ทำให้ workflow นี้ทำงาน
+- commit ของผู้แก้ไขแตะเฉพาะ `content/`, `assets/images/teachers/`, `assets/images/journals/` และ `assets/images/home/` จึงไม่ทำให้ workflow นี้ทำงาน
 - workflow ของ GitHub Pages ไม่เผยแพร่ `content-admin/`
 - **Worker commit ลง `main` เองด้วย** ก่อน push จากเครื่องทุกครั้ง ให้รัน `git pull --rebase` ก่อน
 
