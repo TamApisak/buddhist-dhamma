@@ -120,7 +120,7 @@ window.TEACHERS = [
     "name": "หลวงปู่สิงห์ ขนฺตยาคโม",
     "temple": "วัดป่าสาลวัน จังหวัดนครราชสีมา",
     "status": "pending",
-    "image": null,
+    "image": "assets/images/teachers/luangpu-sing-20261207064750-5187d5.jpg",
     "summary": "ศิษย์รุ่นแรกในองค์หลวงปู่มั่น ผู้นำคณะพระกรรมฐานเผยแผ่ในภาคอีสาน",
     "sources": []
   },
