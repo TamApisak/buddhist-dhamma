@@ -156,7 +156,7 @@ window.TEACHERS = [
     "name": "หลวงปู่ฝั้น อาจาโร",
     "temple": "วัดป่าอุดมสมพร จังหวัดสกลนคร",
     "status": "pending",
-    "image": null,
+    "image": "assets/images/teachers/luangpu-fan-20261207070426-49db66.jpg",
     "summary": "ศิษย์ในองค์หลวงปู่มั่น",
     "sources": []
   },
