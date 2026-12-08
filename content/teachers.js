@@ -185,7 +185,7 @@ window.TEACHERS = [
     "name": "หลวงปู่ชอบ ฐานสโม",
     "temple": "วัดป่าสัมมานุสรณ์ จังหวัดเลย",
     "status": "pending",
-    "image": null,
+    "image": "assets/images/teachers/luangpu-chob-20261208015334-da9ef2.jpg",
     "summary": "ศิษย์ในองค์หลวงปู่มั่น",
     "sources": []
   },
