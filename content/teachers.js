@@ -215,5 +215,12 @@ window.TEACHERS = [
     "image": null,
     "summary": "ศิษย์ในองค์หลวงปู่มั่น ผู้เรียบเรียงหนังสือประวัติท่านพระอาจารย์มั่น ภูริทัตตเถระ",
     "sources": []
+  },
+  {
+    "id": "luangpu-si",
+    "name": "หลวงปู่ศรี มหาวีโร",
+    "featured": false,
+    "status": "pending",
+    "image": null
   }
 ];
