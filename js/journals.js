@@ -252,19 +252,24 @@
       '</details>';
     }).join('');
     section.hidden = false;
-    // ลิงก์มาที่สารบัญของฉบับหนึ่ง (#cj-toc-<รหัสฉบับ> เช่น ปุ่ม "ดูสารบัญ" ของฉบับล่าสุด) เปิดสารบัญฉบับนั้นให้
+  }
+
+  /* ---------- หัวข้อที่พับไว้ (details.cj-anchor): ลิงก์ #cj-… เปิดหัวข้อนั้นให้ ---------- */
+  // เช่น ปุ่ม "ดูสารบัญ" (#cj-toc-<รหัสฉบับ>) หรือ #cj-process #cj-ethics #cj-guidelines #cj-references ในส่วนเกี่ยวกับวารสาร
+  function initAnchors() {
     function openFromHash(scroll) {
       var id = '';
       try { id = decodeURIComponent(location.hash.slice(1)); } catch (e) { return; }
-      var d = /^cj-toc-/.test(id) ? document.getElementById(id) : null;
+      var d = /^cj-/.test(id) ? document.getElementById(id) : null;
       if (!d || d.tagName !== 'DETAILS') return;
       d.open = true;
       if (scroll) d.scrollIntoView();
     }
-    openFromHash(true);   // หน้าเปิดมาพร้อม #cj-toc-… ก่อนสคริปต์สร้างสารบัญ เบราว์เซอร์จึงยังไม่ได้เลื่อนไปให้
+    // หน้าเปิดมาพร้อม #cj-… : สารบัญสร้างหลังหน้าโหลด เบราว์เซอร์จึงยังไม่ได้เลื่อนไปให้ ส่วนหัวข้อที่พับไว้ต้องเปิดก่อนจึงเห็นเนื้อหา
+    openFromHash(true);
     window.addEventListener('hashchange', function () { openFromHash(false); });
     document.addEventListener('click', function (e) {
-      var a = e.target.closest && e.target.closest('a[href^="#cj-toc-"]');
+      var a = e.target.closest && e.target.closest('a[href^="#cj-"]');
       var d = a && document.getElementById(a.getAttribute('href').slice(1));
       if (d && d.tagName === 'DETAILS') d.open = true;   // ลิงก์เดิมซ้ำ (ไม่มี hashchange) ก็เปิดให้
     });
@@ -515,7 +520,7 @@
   }
 
   // แต่ละส่วนทำงานแยกกัน ข้อมูลส่วนหนึ่งผิดพลาด อีกส่วนยังแสดงได้
-  [renderClubJournal, renderAcademic].forEach(function (render) {
+  [renderClubJournal, renderAcademic, initAnchors].forEach(function (render) {
     try { render(); } catch (err) { if (window.console) window.console.error(err); }
   });
 })();
