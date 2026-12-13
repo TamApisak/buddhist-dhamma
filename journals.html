@@ -66,6 +66,19 @@
       </div>
     </section>
 
+    <!-- สารบัญแต่ละฉบับ: js/journals.js สร้างใน #cj-toc-list จาก contents ของแต่ละฉบับใน content/club-journal.js
+         (ฉบับใหม่สุดก่อน ฉบับแรกเปิดไว้) ส่วนนี้ซ่อนไว้จนกว่าจะมีฉบับที่มีสารบัญ -->
+    <section class="section cj-toc cj-anchor" id="cj-contents" aria-labelledby="cj-toc-title" hidden>
+      <div class="container">
+        <div class="cj-section-head">
+          <div class="ornament" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 21c-5 0-8-3-9-7 3 0 5 1 6.5 2.5C9 12 10 8 12 5c2 3 3 7 2.5 11.5C16 15 18 14 21 14c-1 4-4 7-9 7z"/></svg></div>
+          <h2 id="cj-toc-title">สารบัญแต่ละฉบับ</h2>
+          <p><span class="cj-kw">เรื่องในวารสารแต่ละฉบับ</span> <span class="cj-kw">กดที่ชื่อฉบับเพื่อเปิดหรือปิดสารบัญ</span></p>
+        </div>
+        <div class="cj-toc-sheet" id="cj-toc-list"></div>
+      </div>
+    </section>
+
     <!-- เกี่ยวกับวารสาร: วัตถุประสงค์ ขอบเขต กำหนดการตีพิมพ์ และค่าธรรมเนียม (ข้อความคงที่ แก้ที่นี่โดยตรง ไม่ต้องใช้สคริปต์ จึงแสดงได้แม้ปิด JavaScript)
          id ของส่วนนี้ต้องขึ้นต้นด้วย cj- เพื่อไม่ให้ชนกับ id ของวารสารวิชาการ (ดู PAGE_IDS ใน content-admin/public/rules.js)
          คำที่เบราว์เซอร์มักตัดกลางคำ ห่อด้วย <span class="cj-nw"> (คำยาวมากใช้ cj-kw ซึ่งตัดได้เมื่อยาวกว่าทั้งบรรทัด)

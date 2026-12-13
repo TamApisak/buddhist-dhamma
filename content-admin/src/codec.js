@@ -61,7 +61,7 @@ export const KEY_ORDER = Object.freeze({
     'featured', 'sample', 'body',
   ]),
   teachings: Object.freeze(['id', 'pali', 'thai', 'source', 'topic']),
-  'club-journal': Object.freeze(['id', 'volume', 'number', 'year', 'months', 'scene', 'link']),
+  'club-journal': Object.freeze(['id', 'volume', 'number', 'year', 'months', 'scene', 'link', 'contents']),
   'home-banner': Object.freeze(['id', 'alt', 'width', 'height', 'v']),
 });
 

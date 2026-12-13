@@ -117,6 +117,7 @@ const MSG = Object.freeze({
   clubNumber: `กรุณาใส่ฉบับที่ เป็นตัวเลข 1–${CLUB_JOURNAL_LIMITS.numberMax}`,
   clubMonths: 'กรุณาเลือกช่วงเดือนที่พิมพ์บนปก',
   clubScene: 'กรุณาบรรยายภาพบนปก',
+  clubContentsTitle: 'กรุณากรอกชื่อเรื่อง',
   clubId: 'รหัสฉบับไม่ตรงกับปีที่และฉบับที่ กรุณาโหลดหน้าใหม่',
   bannerAlt: 'กรุณาใส่คำอธิบายภาพ',
   bannerId: `หน้าแรกมีภาพแบนเนอร์ได้ภาพเดียว รหัสต้องเป็น ${HOME_BANNER.id}`,
@@ -826,6 +827,8 @@ export function validateTeaching(input, options) {
 // ---------------------------------------------------------------- the club's own journal (วารสารชมรม)
 
 const CLUB_JOURNAL_MONTH_CHOICES = Object.freeze(Object.fromEntries(CLUB_JOURNAL_MONTHS.map((m) => [m, m])));
+/** At most this many articles in an issue's table of contents. */
+const CLUB_CONTENTS_MAX = 30;
 const between = (min, max, message) => (n) => (Number.isInteger(n) && n >= min && n <= max ? null : message);
 
 /**
@@ -862,6 +865,22 @@ function clubJournalRules(c, input, existing, createId) {
   choiceField(c, input, 'months', CLUB_JOURNAL_MONTH_CHOICES, MSG.clubMonths, existing);
   lineField(c, input, 'scene', 300, MSG.clubScene, existing);
   issueLinkField(c, input, existing);
+  // The table of contents (สารบัญ): the issue's articles in their order, each a title, with the authors and the page
+  // it starts on as the issue prints them (both optional). An issue without one shows no contents on the site.
+  objectList(c, input, 'contents', CLUB_CONTENTS_MAX, (read, at) => {
+    const title = read('title');
+    const authors = read('authors');
+    const page = read('page');
+    if (!title && !authors && !page) return null;
+    if (!title) c.fail(`${at}.title`, MSG.clubContentsTitle);
+    else if (title.length > 300) c.fail(`${at}.title`, MSG.tooLong(300));
+    if (authors.length > 300) c.fail(`${at}.authors`, MSG.tooLong(300));
+    if (page.length > 20) c.fail(`${at}.page`, MSG.tooLong(20));
+    const item = { title };
+    if (authors) item.authors = authors;
+    if (page) item.page = page;
+    return item;
+  }, existing);
 }
 
 /**

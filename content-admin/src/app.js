@@ -51,9 +51,9 @@ const WRITE_METHODS = new Set(['POST', 'PUT', 'DELETE']);
 // character in UTF-8) and every link is 2,000 characters of Thai: about 401 KB for a teacher
 // (30 source links) and 452 KB for a journal (60 related and other links), the largest kind.
 // A save of the club's journal carries its two covers (at most 2 × 307,200 bytes, 819,200
-// characters of base64), so it has the photo limit: about 826 KB at its largest. So does a save
-// of the home page banner with its two files (at most 460,800 + 184,320 bytes, 860,160
-// characters of base64): about 862 KB at its largest.
+// characters of base64) and its table of contents (at most 30 rows), so it has the photo limit:
+// about 883 KB at its largest. So does a save of the home page banner with its two files (at
+// most 460,800 + 184,320 bytes, 860,160 characters of base64): about 862 KB at its largest.
 // test/kinds.test.mjs builds such a save for every kind and checks that it fits with room to spare.
 export const PHOTO_BODY_LIMIT = 1000000;
 export const WRITE_BODY_LIMIT = 600000;
@@ -112,7 +112,7 @@ const INPUT_KEYS = {
   articles: ['title', 'topic', 'tags', 'author', 'teacher', 'source', 'sources', 'date', 'excerpt', 'bodyText', 'sample'],
   teachings: ['pali', 'thai', 'source', 'topic'],
   // volume and number are read on create only: they make the id (validateClubJournal).
-  'club-journal': ['volume', 'number', 'year', 'months', 'scene', 'link'],
+  'club-journal': ['volume', 'number', 'year', 'months', 'scene', 'link', 'contents'],
   // width, height and v come from the banner's image files (readBanner), never from the input.
   'home-banner': ['alt'],
 };

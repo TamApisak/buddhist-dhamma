@@ -82,6 +82,13 @@
       return u.protocol === location.protocol && u.host === location.host ? s : '';
     } catch (e) { return ''; }
   }
+  // สารบัญของฉบับ: เรื่องที่ไม่มีชื่อข้ามไป ผู้เขียนและเลขหน้าไม่มีก็ได้
+  function readContents(list) {
+    var text = function (v) { return typeof v === 'string' || typeof v === 'number' ? String(v).trim() : ''; };
+    return (Array.isArray(list) ? list : []).map(function (c) {
+      return c ? { title: text(c.title), authors: text(c.authors), page: text(c.page) } : null;
+    }).filter(function (c) { return c && c.title; });
+  }
   // ฉบับที่ข้อมูลไม่ครบ (ไม่มีรหัส ปีที่ หรือฉบับที่) ข้ามไป หน้าเว็บส่วนอื่นยังแสดงได้ รหัสซ้ำใช้รายการแรก
   function readIssues(list) {
     var seen = Object.create(null), out = [];
@@ -96,7 +103,8 @@
         // ช่วงเดือนที่พิมพ์ด้วยขีดสั้น (-) หรือขีดแบบอื่น แสดงเป็นขีดยาว (–) เสมอ
         months: i.months == null ? '' : String(i.months).trim().replace(/\s*[\-\u2010-\u2014\u2212]\s*/g, '–'),
         scene: i.scene == null ? '' : String(i.scene),
-        link: readLink(i.link)
+        link: readLink(i.link),
+        contents: readContents(i.contents)
       });
     });
     return out;
@@ -113,9 +121,10 @@
       ' width="' + W + '" height="' + H + '" alt="' + esc(altText(i)) + '"' +
       (lazy ? ' loading="lazy"' : ' fetchpriority="high"') + ' decoding="async">';
   }
-  function readButton(i, cls) {
+  // named: ต่อชื่อฉบับ (ซ่อนไว้สำหรับโปรแกรมอ่านหน้าจอ) เมื่อปุ่มอยู่ในรายการหลายฉบับ ลิงก์แต่ละฉบับจึงชื่อไม่ซ้ำกัน
+  function readButton(i, cls, named) {
     return '<a class="' + cls + '" href="' + esc(i.link) + '" target="_blank" rel="noopener noreferrer">' +
-      I.book + '<span>อ่านฉบับนี้</span>' + NEW_TAB + '</a>';
+      I.book + '<span>อ่านฉบับนี้</span>' + (named ? '<span class="visually-hidden"> ' + esc(issueName(i)) + '</span>' : '') + NEW_TAB + '</a>';
   }
 
   function renderClubJournal() {
@@ -148,6 +157,7 @@
         (latest.scene ? '<p class="cj-feature-scene"><span class="cj-scene-label">ภาพปก</span> ' + phrases(latest.scene) + '</p>' : '') +
         '<div class="cj-feature-actions">' +
           (latest.link ? readButton(latest, 'btn btn-primary') : '') +
+          (latest.contents.length ? '<a class="btn btn-secondary" href="#' + esc(tocId(latest)) + '">' + I.book + '<span>ดูสารบัญ</span></a>' : '') +
           '<button type="button" class="btn btn-secondary" data-cj-open="' + esc(latest.id) + '" aria-haspopup="dialog">' + I.image + '<span>ดูปกขนาดใหญ่</span></button>' +
         '</div>' +
       '</article>');
@@ -207,7 +217,57 @@
       io.observe(years);
     }
 
+    renderContents(chrono);
     initLightbox(chrono, latest);
+  }
+
+  /* ---------- สารบัญแต่ละฉบับ (ฉบับใหม่สุดก่อน ฉบับแรกเปิดไว้ ฉบับอื่นกดชื่อเพื่อเปิด) ---------- */
+  function tocId(i) { return 'cj-toc-' + i.id; }
+  function renderContents(chrono) {
+    var section = document.getElementById('cj-contents');
+    var box = document.getElementById('cj-toc-list');
+    if (!section || !box) return;
+    var issues = chrono.filter(function (i) { return i.contents.length; }).reverse();
+    if (!issues.length) { section.hidden = true; return; }
+    // ชื่อผู้เขียนแต่ละคนไม่ตัดกลางชื่อ (คั่นด้วยจุลภาค หรือ " และ" หน้าชื่อสุดท้าย)
+    function authorsHtml(t) {
+      return t.split(/(,\s*|\s+และ)/).map(function (part, n) { return n % 2 ? esc(part) : (part ? kw(esc(part)) : ''); }).join('');
+    }
+    function entry(c) {
+      return '<li class="cj-toc-item">' +
+        '<span class="cj-toc-title">' + names(esc(c.title)) + '</span>' +
+        (c.authors ? '<span class="cj-toc-authors">' + authorsHtml(c.authors) + '</span>' : '') +
+        (c.page ? '<span class="cj-toc-page">' + nw('หน้า ' + c.page) + '</span>' : '') +
+      '</li>';
+    }
+    box.innerHTML = issues.map(function (i, k) {
+      return '<details class="cj-toc-issue cj-anchor" id="' + esc(tocId(i)) + '"' + (k === 0 ? ' open' : '') + '>' +
+        '<summary>' +
+          '<span class="cj-toc-name">' + issueNameHtml(i) + '</span>' +
+          (period(i) ? ' <span class="cj-toc-period">' + monthsHtml(i.months, i.year) + '</span>' : '') +
+          ' <span class="cj-toc-count">' + nw(i.contents.length + ' เรื่อง') + '</span>' +
+        '</summary>' +
+        '<ol class="cj-toc-list" role="list">' + i.contents.map(entry).join('') + '</ol>' +
+        (i.link ? '<p class="cj-toc-read">' + readButton(i, 'btn btn-secondary btn-sm', true) + '</p>' : '') +
+      '</details>';
+    }).join('');
+    section.hidden = false;
+    // ลิงก์มาที่สารบัญของฉบับหนึ่ง (#cj-toc-<รหัสฉบับ> เช่น ปุ่ม "ดูสารบัญ" ของฉบับล่าสุด) เปิดสารบัญฉบับนั้นให้
+    function openFromHash(scroll) {
+      var id = '';
+      try { id = decodeURIComponent(location.hash.slice(1)); } catch (e) { return; }
+      var d = /^cj-toc-/.test(id) ? document.getElementById(id) : null;
+      if (!d || d.tagName !== 'DETAILS') return;
+      d.open = true;
+      if (scroll) d.scrollIntoView();
+    }
+    openFromHash(true);   // หน้าเปิดมาพร้อม #cj-toc-… ก่อนสคริปต์สร้างสารบัญ เบราว์เซอร์จึงยังไม่ได้เลื่อนไปให้
+    window.addEventListener('hashchange', function () { openFromHash(false); });
+    document.addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('a[href^="#cj-toc-"]');
+      var d = a && document.getElementById(a.getAttribute('href').slice(1));
+      if (d && d.tagName === 'DETAILS') d.open = true;   // ลิงก์เดิมซ้ำ (ไม่มี hashchange) ก็เปิดให้
+    });
   }
 
   /* ---------- ดูปกขนาดใหญ่ ---------- */

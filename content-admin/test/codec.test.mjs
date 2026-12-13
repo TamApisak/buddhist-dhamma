@@ -43,7 +43,7 @@ test('KEY_ORDER is the canonical order from the design', () => {
     'published', 'issn', 'keywords', 'summary', 'url', 'pdf', 'rights',
   ]);
   // The order of content/club-journal.js as it was written by hand (2a230bb).
-  assert.deepEqual(KEY_ORDER['club-journal'], ['id', 'volume', 'number', 'year', 'months', 'scene', 'link']);
+  assert.deepEqual(KEY_ORDER['club-journal'], ['id', 'volume', 'number', 'year', 'months', 'scene', 'link', 'contents']);
 });
 
 test('serializeContentFile follows the formula exactly', () => {

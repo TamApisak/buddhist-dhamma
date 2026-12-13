@@ -118,6 +118,45 @@ test('every field of an issue is checked, with the messages the form shows', () 
   assert.equal(validateClubJournal({ ...NEW_ISSUE, year: '๒๕๗๐' }, create('y2-n2')).value.year, 2570);
 });
 
+test('an issue\'s table of contents: rows in order, empty rows dropped, authors and page only when given', () => {
+  const contents = [
+    { title: '  เรื่องแรก \n', authors: 'ก ข, ค ง และจ ฉ', page: '1' },
+    { title: '', authors: '', page: '' },
+    { title: 'เรื่องที่สอง', authors: '', page: '' },
+    { title: 'เรื่องที่สาม', page: '๑๔' },
+  ];
+  const result = validateClubJournal({ ...NEW_ISSUE, contents }, create('y2-n2'));
+  assert.equal(result.ok, true, JSON.stringify(result.fields));
+  assert.deepEqual(result.value.contents, [
+    { title: 'เรื่องแรก', authors: 'ก ข, ค ง และจ ฉ', page: '1' },
+    { title: 'เรื่องที่สอง' },
+    { title: 'เรื่องที่สาม', page: '๑๔' },
+  ]);
+  assert.deepEqual(Object.keys(result.value), ['id', 'volume', 'number', 'year', 'months', 'scene', 'link', 'contents']);
+  // A row needs its title; the parts have their limits; at most 30 rows.
+  const bad = validateClubJournal({ ...NEW_ISSUE, contents: [
+    { title: '', authors: 'ผู้เขียน', page: '3' },
+    { title: 'ก'.repeat(301), authors: 'ข'.repeat(301), page: '1'.repeat(21) },
+  ] }, create('y2-n2'));
+  assert.deepEqual(bad.fields, {
+    'contents.0.title': 'กรุณากรอกชื่อเรื่อง',
+    'contents.1.title': 'ยาวเกินไป ใส่ได้ไม่เกิน 300 ตัวอักษร',
+    'contents.1.authors': 'ยาวเกินไป ใส่ได้ไม่เกิน 300 ตัวอักษร',
+    'contents.1.page': 'ยาวเกินไป ใส่ได้ไม่เกิน 20 ตัวอักษร',
+  });
+  const many = Array.from({ length: 31 }, (_, i) => ({ title: `เรื่อง ${i + 1}` }));
+  assert.ok(validateClubJournal({ ...NEW_ISSUE, contents: many }, create('y2-n2')).fields.contents);
+  assert.equal(validateClubJournal({ ...NEW_ISSUE, contents: many.slice(0, 30) }, create('y2-n2')).ok, true);
+  assert.ok(validateClubJournal({ ...NEW_ISSUE, contents: 'เรื่องแรก' }, create('y2-n2')).fields.contents);
+  // A new issue without contents stores none; an update that empties them stores none either.
+  assert.equal(Object.hasOwn(validateClubJournal(NEW_ISSUE, create('y2-n2')).value, 'contents'), false);
+  const stored = { id: 'y2-n1', volume: 2, number: 1, year: 2570, months: 'มกราคม–มีนาคม', scene: 'ภาพ', link: '', contents: [{ title: 'เรื่อง' }] };
+  const emptied = validateClubJournal({ ...stored, contents: [] }, update(stored));
+  assert.equal(emptied.ok, true);
+  assert.deepEqual(emptied.value.contents ?? [], []);
+  assert.deepEqual(validateClubJournal({ ...stored }, update(stored)).value.contents, [{ title: 'เรื่อง' }]);
+});
+
 test('an update keeps the volume and number as stored: they make the id and the cover files\' names', () => {
   const stored = { id: 'y2-n1', volume: 2, number: 1, year: 2570, months: 'มกราคม–มีนาคม', scene: 'ภาพ', link: '' };
   const result = validateClubJournal({ ...stored, volume: '9', number: 'x', scene: 'ภาพใหม่' }, update(stored));
@@ -401,17 +440,19 @@ test('API: a club journal save may be as large as a photo; other saves keep thei
 });
 
 test('the largest valid club journal save fits PHOTO_BODY_LIMIT with room to spare', () => {
-  // Both covers at 300 KB, every field at its maximum in Thai (3 bytes a character), and a link of
-  // 2,000 characters of Thai: the largest body the editor UI can send for a valid save.
+  // Both covers at 300 KB, every field at its maximum in Thai (3 bytes a character), a link of
+  // 2,000 characters of Thai and a table of contents of 30 rows, each part at its maximum: the
+  // largest body the editor UI can send for a valid save.
   const th = (n) => 'ก'.repeat(n);
   const head = 'https://ตัวอย่าง.ไทย/';
-  const input = { volume: '999', number: '4', year: '2700', months: CLUB_JOURNAL_MONTHS[3], scene: th(300), link: head + th(URL_MAX - head.length) };
+  const contents = Array.from({ length: 30 }, () => ({ title: th(300), authors: th(300), page: th(20) }));
+  const input = { volume: '999', number: '4', year: '2700', months: CLUB_JOURNAL_MONTHS[3], scene: th(300), link: head + th(URL_MAX - head.length), contents };
   assert.equal(validateClubJournal(structuredClone(input), create('y999-n4')).ok, true);
   const body = { baseHash: 'f'.repeat(32), item: { id: 'y999-n4', ...input }, cover: covers(1, { large: COVER_MAX_BYTES, small: COVER_MAX_BYTES }).body };
   const size = Buffer.byteLength(JSON.stringify(body));
   assert.ok(size < PHOTO_BODY_LIMIT * 0.9, `${size} bytes`);
   // The figure in the comment above PHOTO_BODY_LIMIT (src/app.js) and in DESIGN.md §5.
-  assert.equal(Math.round(size / 1000), 826, `${size} bytes`);
+  assert.equal(Math.round(size / 1000), 883, `${size} bytes`);
 });
 
 test('a cover\'s git blob id is what the folder listing gives, so a cover sent again is seen as stored', async () => {

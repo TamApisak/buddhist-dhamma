@@ -400,6 +400,17 @@ const CLUB_JOURNAL_FIELDS = {
     type: 'issuelink', label: 'ลิงก์อ่านฉบับเต็ม (ถ้ามี)',
     hint: 'ลิงก์ https:// ของไฟล์ PDF หรือหน้าที่เปิดอ่านฉบับนี้ได้ หรือที่อยู่ไฟล์ในเว็บไซต์ที่ขึ้นต้นด้วย assets/ เช่น assets/journals/y2-n1.pdf ถ้ามีลิงก์ หน้าเว็บจะแสดงปุ่ม “อ่านฉบับนี้” ถ้าเว้นว่างไว้ จะแสดงเฉพาะปก',
   },
+  // The issue's articles in their order (clubJournalRules in src/validate.js); an issue without any shows no contents.
+  contents: {
+    type: 'pairs', maxItems: 30,
+    label: 'สารบัญ (ถ้ามี)', itemName: 'เรื่อง', addLabel: 'เพิ่มเรื่อง',
+    hint: 'เรื่องในฉบับนี้ตามลำดับในสารบัญของเล่ม ชื่อผู้เขียนและเลขหน้าใส่หรือเว้นว่างก็ได้ หน้าเว็บแสดงสารบัญใต้ชั้นหนังสือ',
+    sub: [
+      { key: 'title', type: 'longline', max: 300, label: 'ชื่อเรื่อง', requiredMsg: 'กรุณากรอกชื่อเรื่อง' },
+      { key: 'authors', type: 'longline', max: 300, label: 'ผู้เขียน (ถ้ามี)' },
+      { key: 'page', type: 'line', max: 20, label: 'หน้า (ถ้ามี)' },
+    ],
+  },
 };
 
 /**
@@ -494,10 +505,10 @@ const KINDS = {
         },
       },
       { title: 'ภาพปกและคำบรรยาย', fields: ['cover', 'scene'] },
-      { title: 'ลิงก์', fields: ['link'] },
+      { title: 'ลิงก์และสารบัญ', fields: ['link', 'contents'] },
     ],
     // ClubJournalInput (DESIGN.md §6): the Worker reads volume and number only for a new issue.
-    inputKeys: ['volume', 'number', 'year', 'months', 'scene', 'link'],
+    inputKeys: ['volume', 'number', 'year', 'months', 'scene', 'link', 'contents'],
     // The id of a new issue, from its numbers (payload() has them as numbers).
     idOf: (item) => clubJournalId(item.volume, item.number),
     idField: 'number', // where "this issue exists" is shown

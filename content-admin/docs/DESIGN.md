@@ -168,7 +168,8 @@ gets 503 `not_configured`. The UI page shows a Thai explanation.
      writes as a 6-byte escape (a control character such as a vertical tab, which the Worker reads as a space or
      drops) takes a save closer to the limit; past it, the answer is 413 as for any other. A 512,000-byte photo is
      682,668 characters of base64, about 684 KB with the rest of its body. A club journal save is largest with both
-     covers at 307,200 bytes (819,200 characters of base64 together) and every field at its maximum: about 826 KB,
+     covers at 307,200 bytes (819,200 characters of base64 together) and every field at its maximum, its table of
+     contents included (30 rows): about 883 KB,
      which `test/club-journal.test.mjs` checks is under 90 percent of `PHOTO_BODY_LIMIT`. A banner save is largest with
      its files at their caps (460,800 and 184,320 bytes, 860,160 characters of base64 together) and 600 Thai
      characters of alt text: about 862 KB, which `test/home-banner.test.mjs` checks is under 90 percent of
@@ -281,8 +282,9 @@ All bodies are JSON. `hash` is the entry hash from §8. Every write that changes
 - ClubJournalInput: `volume` and `number`, read on create only: they make the id, `y<volume>-n<number>`, which the
   path's `:id` must be (`item.id`, as for every kind, is left out or equals `:id`); an update ignores both and keeps
   the stored values, which name the cover files.
-  Then `year`, `months`, `scene` and `link`. The save's `cover` holds the two covers as base64 JPEGs, `image906`
-  (906 × 1280) and `image453` (453 × 640), each at most 307,200 bytes (§11.1).
+  Then `year`, `months`, `scene`, `link` and `contents` (a list of `{ title, authors, page }`). The save's `cover`
+  holds the two covers as base64 JPEGs, `image906` (906 × 1280) and `image453` (453 × 640), each at most 307,200
+  bytes (§11.1).
 - HomeBannerInput: `alt` only. The path's `:id` must be `banner` (`HOME_BANNER.id`); `item.id`, as for every kind, is
   left out or equals it. `width`, `height` and `v` are not inputs: a save with new files sets them from the large
   file (§11.2), and a save without keeps the stored values. The save's `banner` holds the two files as base64 JPEGs,
@@ -528,6 +530,11 @@ Club journal rules (`validateClubJournal`; the shared parts are in `public/rules
   `assets/` (`assetPathProblem`: folders and a name of letters, digits, `.`, `_` and `-`, with an extension, at most
   300 characters; no part starts with a dot), free of secrets. A link kept exactly as stored is not checked again.
   That such a file is in the repository is checked by `src/app.js` at the commit's head (§6).
+- `contents` (สารบัญ): optional, at most 30 rows in the issue's order, each `{ title, authors?, page? }`: `title`
+  required ("กรุณากรอกชื่อเรื่อง"), at most 300 characters; `authors` at most 300 and `page` (text, such as "14") at most
+  20, each stored only when given; a row left empty is dropped. An issue without contents stores no `contents` key.
+  journals.html lists the contents of every issue that has them under the shelves (`#cj-contents`, one
+  `#cj-toc-<id>` per issue).
 
 Home page banner rules (`validateHomeBanner`):
 - the id, on create only, must be `banner` (`HOME_BANNER.id` in `public/rules.js`), else `fields.id` "หน้าแรกมีภาพแบนเนอร์ได้
@@ -1324,7 +1331,7 @@ Home page banner (one section, "ภาพแบนเนอร์และคำ
     in the file, the cover checks (both needed on create, JPEG, exact sizes, 300 KB with exactly 307,200 bytes
     accepted), an update with and without covers, a save sent again (nothing committed; another in its place gets
     409), a link to a file that is not there, a delete that takes the covers with it, the body limit of its PUT
-    (`PHOTO_BODY_LIMIT`, while other saves keep theirs), the largest valid save (about 826 KB, under 90 percent of
+    (`PHOTO_BODY_LIMIT`, while other saves keep theirs), the largest valid save (about 883 KB, under 90 percent of
     `PHOTO_BODY_LIMIT`, §5), and that a cover's git blob id is the one the folder listing gives (§6).
   - `test/home-banner.test.mjs` covers the home page banner on `test/fixtures/home-banner.js`, a copy of 7 Dec 2026:
     the shape rules in `public/rules.js`, the alt text (required, 600 characters, one line, no secrets), an update
