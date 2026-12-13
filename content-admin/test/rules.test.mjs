@@ -316,11 +316,11 @@ test('the editor UI and the Worker use this one module', () => {
   const html = read('../src/text.js');
   const app = read('../src/app.js');
   assert.ok(ui.includes("from './rules.js'"), 'public/app.js imports ./rules.js');
-  assert.ok(diff.includes("import { articleBodyKey, cleanLine, cleanText } from './rules.js';"), 'public/form-diff.js reads text through ./rules.js');
+  assert.ok(diff.includes("import { articleBodyKey, cleanLine, cleanText, textSlotClean } from './rules.js';"), 'public/form-diff.js reads text through ./rules.js');
   assert.ok(server.includes("from '../public/rules.js'"), 'src/validate.js imports ../public/rules.js');
   assert.match(server, /import \{[^}]*\bcleanLine, cleanText\b[^}]*\} from '\.\.\/public\/rules\.js';/, 'the Worker normalizes with them');
   assert.ok(html.includes("export { articleTextToHtml, escapeHtml, textToParagraphs } from '../public/rules.js';"), 'src/text.js re-exports the HTML generation');
-  assert.ok(app.includes("import { HOME_BANNER, bannerSmallHeight, cleanLine, linkedFrom } from '../public/rules.js';"),
+  assert.ok(app.includes("import { HOME_BANNER, TEXT_KINDS, bannerSmallHeight, cleanLine, linkedFrom } from '../public/rules.js';"),
     'src/app.js imports cleanLine, linkedFrom and the banner rules');
   assert.match(app, /function cleanNote\(value\) \{[^}]*const note = cleanLine\(value\);/, 'the photo note is a single-line field');
   // A changed bio or teaching is checked by the same function on both sides (as typed and as HTML).

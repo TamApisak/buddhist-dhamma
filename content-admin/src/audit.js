@@ -18,7 +18,7 @@ export const RETENTION_MS = 365 * 24 * 60 * 60 * 1000;
 export const PRUNE_BATCH = 100;
 
 const KINDS = new Set(['teachers', 'academic', 'journals', 'media', 'activities', 'articles', 'teachings', 'club-journal',
-  'home-banner']);
+  'home-banner', 'site-text', 'page-text', 'journal-text']);
 const ACTIONS = new Set(['create', 'update', 'delete', 'photo', 'photo-delete']);
 const PAGE_SIZE = 256;
 

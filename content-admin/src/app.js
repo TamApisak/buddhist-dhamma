@@ -26,6 +26,7 @@ import { KINDS, parseContentFile, serializeContentFile, entryHash, orderKeys } f
 import { articleHtmlToText, paragraphsToText } from './text.js';
 import {
   validateAcademic, validateActivity, validateArticle, validateClubJournal, validateHomeBanner, validateId, validateJournal,
+  validateTextSlot,
   validateMedia, validateTeacher, validateTeaching,
 } from './validate.js';
 import { createRepoClient, GitHubError } from './github.js';
@@ -42,7 +43,7 @@ import {
   parseJsonObject,
 } from './http.js';
 import { parseImageUpload } from './image.js';
-import { HOME_BANNER, bannerSmallHeight, cleanLine, linkedFrom } from '../public/rules.js';
+import { HOME_BANNER, TEXT_KINDS, bannerSmallHeight, cleanLine, linkedFrom } from '../public/rules.js';
 
 const DEFAULT_SITE_URL = 'https://kammathanclub.com';
 const WRITE_METHODS = new Set(['POST', 'PUT', 'DELETE']);
@@ -65,7 +66,7 @@ const HISTORY_MAX = 100;
 // Longest id per kind, for the Thai message (the rule itself is validateId, DESIGN.md §7).
 const ID_MAX = {
   teachers: 60, academic: 80, journals: 60, media: 80, activities: 80, articles: 80, teachings: 60, 'club-journal': 20,
-  'home-banner': 20,
+  'home-banner': 20, 'site-text': 60, 'page-text': 60, 'journal-text': 60,
 };
 const HASH_PATTERN = /^[0-9a-f]{32}$/i;
 
@@ -115,6 +116,10 @@ const INPUT_KEYS = {
   'club-journal': ['volume', 'number', 'year', 'months', 'scene', 'link', 'contents'],
   // width, height and v come from the banner's image files (readBanner), never from the input.
   'home-banner': ['alt'],
+  // A text spot's page, label and format are set with the page's HTML and never change here.
+  'site-text': ['text'],
+  'page-text': ['text'],
+  'journal-text': ['text'],
 };
 
 // Stored keys that come from those inputs (bioText -> bio, teachingText -> teaching).
@@ -129,6 +134,9 @@ const INPUT_STORED_KEYS = {
   teachings: new Set(INPUT_KEYS.teachings),
   'club-journal': new Set(INPUT_KEYS['club-journal']),
   'home-banner': new Set(INPUT_KEYS['home-banner']),
+  'site-text': new Set(['text']),
+  'page-text': new Set(['text']),
+  'journal-text': new Set(['text']),
 };
 
 // What a new entry gets for the stored keys that are not inputs (photos), and `sample` false: a
@@ -157,6 +165,9 @@ const VALIDATORS = {
   teachings: validateTeaching,
   'club-journal': validateClubJournal,
   'home-banner': validateHomeBanner,
+  'site-text': validateTextSlot('site-text'),
+  'page-text': validateTextSlot('page-text'),
+  'journal-text': validateTextSlot('journal-text'),
 };
 
 // Thai commit subjects. The message is "[content-admin] <subject>: <id>".
@@ -181,6 +192,10 @@ const COMMIT_SUBJECTS = {
   'club-journal': { create: 'เพิ่มวารสารของชมรม', update: 'แก้ไขวารสารของชมรม', delete: 'ลบวารสารของชมรม' },
   // The banner is never deleted (matchRoute).
   'home-banner': { create: 'ตั้งภาพหน้าแรก', update: 'แก้ไขภาพหน้าแรก' },
+  // Text spots are only updated (matchRoute).
+  'site-text': { update: 'แก้ไขข้อมูลทั่วไปของเว็บไซต์' },
+  'page-text': { update: 'แก้ไขข้อความหน้าเว็บ' },
+  'journal-text': { update: 'แก้ไขข้อความเกี่ยวกับวารสาร' },
 };
 
 // Thai messages for request-level `fields` (field content rules live in validate.js).
@@ -290,6 +305,8 @@ function matchRoute(method, pathname) {
   if (parts.length === 2) {
     // The home page banner is one fixed entry: it is saved under HOME_BANNER.id only, never deleted.
     if (kind === 'home-banner' && (method !== 'PUT' || id !== HOME_BANNER.id)) return null;
+    // A text spot of the pages is only ever changed: never added (validateTextSlot) or deleted.
+    if (TEXT_KINDS.includes(kind) && method !== 'PUT') return null;
     if (method === 'PUT') return { name: 'put', kind, id };
     if (method === 'DELETE') return { name: 'delete', kind, id };
     return null;
@@ -597,6 +614,9 @@ export function createApp({ env = {}, fetchImpl, now = () => Date.now(), verifie
     teachings: academicView,
     'club-journal': clubJournalView,
     'home-banner': homeBannerView,
+    'site-text': academicView,
+    'page-text': academicView,
+    'journal-text': academicView,
   };
 
   function toView(kind, entry) {

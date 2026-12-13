@@ -33,6 +33,10 @@ export const KINDS = Object.freeze({
   // The banner on top of the home page: one entry, "banner", with two image files
   // (assets/images/home/banner-2000.jpg and banner-1000.jpg, DESIGN.md §11.2).
   'home-banner': Object.freeze({ path: 'content/home-banner.js', global: 'HOME_BANNER' }),
+  // Text spots of the pages (DESIGN.md §11.3): fixed entries whose `text` the admin edits.
+  'site-text': Object.freeze({ path: 'content/site-text.js', global: 'SITE_TEXT' }),
+  'page-text': Object.freeze({ path: 'content/page-text.js', global: 'PAGE_TEXT' }),
+  'journal-text': Object.freeze({ path: 'content/journal-text.js', global: 'JOURNAL_TEXT' }),
 });
 
 /** Canonical key order per kind (orderKeys, and where validate.js inserts a key an entry lacks). */
@@ -63,6 +67,9 @@ export const KEY_ORDER = Object.freeze({
   teachings: Object.freeze(['id', 'pali', 'thai', 'source', 'topic']),
   'club-journal': Object.freeze(['id', 'volume', 'number', 'year', 'months', 'scene', 'link', 'contents']),
   'home-banner': Object.freeze(['id', 'alt', 'width', 'height', 'v']),
+  'site-text': Object.freeze(['id', 'page', 'label', 'format', 'text']),
+  'page-text': Object.freeze(['id', 'page', 'label', 'format', 'text']),
+  'journal-text': Object.freeze(['id', 'page', 'label', 'format', 'text']),
 });
 
 /** The content file is not in the canonical form. The API maps it to 409 `format`. */

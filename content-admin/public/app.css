@@ -222,7 +222,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
   .who { text-align: right; }
   .tabs-inner { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .tab { padding: .35rem .6rem; font-size: 1rem; }
-  .tab[data-section="history"] { grid-column: auto; }
+  .tab[data-section="history"] { grid-column: span 3; } /* 13 tabs: the third row of five ends with it */
 }
 
 /* ---------- session banner (sticks to the top while visible) ---------- */
@@ -331,6 +331,9 @@ body.is-writing [data-write]:not(.is-busy) { opacity: .55; cursor: not-allowed; 
 
 /* ---------- list cards ---------- */
 .cards { list-style: none; margin: 0; padding: 0; display: grid; gap: .8rem; }
+/* Text spots of the pages: one group of cards per page */
+.groups { display: grid; gap: 1.6rem; }
+.group-title { margin: 0 0 .6rem; font-size: 1.1rem; }
 .card {
   position: relative;
   display: flex;

@@ -28,6 +28,9 @@
   <script>(function(){try{var s=localStorage.getItem('pdk-text-size');if(s&&/^(s|m|l|xl)$/.test(s))document.documentElement.setAttribute('data-text-size',s);}catch(e){}})();</script>
   <noscript><style>[data-cj-ph], #all-issues, #academic-journals { display: none; }</style></noscript>
   <script src="content/site.js" defer></script>
+  <script src="content/site-text.js" defer></script>
+  <script src="content/journal-text.js" defer></script>
+  <script src="js/text-slots.js" defer></script>
   <script src="js/main.js" defer></script>
   <script src="content/club-journal.js" defer></script>
   <script src="content/journals.js" defer></script>
@@ -45,9 +48,9 @@
       <div class="container cj-hero-grid" id="cj-hero">
         <div class="cj-hero-intro">
           <nav class="breadcrumb" aria-label="เส้นทางหน้า"><ol><li><a href="index.html">หน้าแรก</a></li><li aria-current="page">วารสาร</li></ol></nav>
-          <p class="cj-eyebrow">วารสารราย 3 เดือน</p>
+          <p data-text="journal-eyebrow" class="cj-eyebrow">วารสารราย 3 เดือน</p>
           <h1 id="cj-title"><span class="cj-h1-a">วารสาร<span class="cj-kw">ชมรมญาติธรรม</span></span> <span class="cj-h1-b">พุทธธรรมกรรมฐาน</span></h1>
-          <p class="lead cj-lead">วารสารที่ชมรมจัดทำขึ้นเอง <span class="cj-nw">ออกปีละ 4 ฉบับ</span> <span class="cj-kw">เริ่มตั้งแต่ฉบับ<span class="cj-nw">มกราคม–มีนาคม 2569</span></span></p>
+          <p data-text="journal-lead" class="lead cj-lead">วารสารที่ชมรมจัดทำขึ้นเอง <span class="cj-nw">ออกปีละ 4 ฉบับ</span> <span class="cj-kw">เริ่มตั้งแต่ฉบับ<span class="cj-nw">มกราคม–มีนาคม 2569</span></span></p>
         </div>
         <!-- จองที่ของปกฉบับล่าสุดและข้อมูลฉบับไว้ระหว่างรอสคริปต์ หน้าจึงไม่กระโดดเมื่อสคริปต์ใส่ของจริง (js/journals.js เอาออกเอง) -->
         <div class="cj-feature-media" data-cj-ph aria-hidden="true"><span class="cj-feature-book"><span class="cj-book cj-book--lg"></span></span><span class="cj-wood cj-stand"></span></div>
@@ -93,8 +96,8 @@
         </div>
         <div class="cj-about-sheet">
           <div class="cj-about-part">
-            <h3><span class="cj-kw">วัตถุประสงค์</span><span class="cj-kw">ของวารสาร</span> <span class="cj-about-tag" lang="en">(Aims)</span></h3>
-            <ol class="cj-about-list" role="list">
+            <h3><span data-text="journal-aims-title"><span class="cj-kw">วัตถุประสงค์</span><span class="cj-kw">ของวารสาร</span></span> <span class="cj-about-tag" lang="en">(Aims)</span></h3>
+            <ol data-text="journal-aims" class="cj-about-list" role="list">
               <li>เพื่อเผยแผ่<span class="cj-nw">หลักธรรม</span><span class="cj-nw">คำสอน</span>ของ<span class="cj-nw">พระพุทธศาสนา</span> <span class="cj-nw">ตลอดจน</span>แนวทาง<span class="cj-nw">การประพฤติ</span><span class="cj-nw">ปฏิบัติธรรม</span>ตามหลัก<span class="cj-nw">พระธรรมวินัย</span>และปฏิปทาของ<span class="cj-kw">พระธุดงคกรรมฐาน</span>สาย<span class="cj-kw">พระอาจารย์มั่น <span class="cj-nw">ภูริทัตโต</span></span></li>
               <li>เพื่อรวบรวม บันทึก และ<span class="cj-nw">เผยแพร่</span>ประวัติ ปฏิปทา <span class="cj-kw">พระธรรมเทศนา</span> และ<span class="cj-nw">โอวาทธรรม</span>ของ<span class="cj-nw">พ่อแม่</span><span class="cj-nw">ครูอาจารย์</span>สาย<span class="cj-kw">พระป่ากรรมฐาน</span> ให้เป็นมรดกทาง<span class="cj-nw">พระพุทธศาสนา</span>สืบไป</li>
               <li>เพื่อเป็นแหล่ง<span class="cj-nw">เผยแพร่</span><span class="cj-nw">ผลงาน</span>วิชาการและ<span class="cj-nw">องค์ความรู้</span>ด้าน<span class="cj-nw">พระพุทธศาสนา</span> <span class="cj-nw">รวมถึง</span><span class="cj-nw">การบูรณาการ</span>หลัก<span class="cj-nw">พุทธธรรม</span>กับศาสตร์สาขา<span class="cj-nw">ต่าง ๆ</span> อันเป็นประโยชน์ต่อ<span class="cj-nw">การพัฒนา</span>บุคคลและสังคม</li>
@@ -104,9 +107,9 @@
             </ol>
           </div>
           <div class="cj-about-part">
-            <h3><span class="cj-kw">ขอบเขต</span><span class="cj-kw">การตีพิมพ์</span> <span class="cj-about-tag" lang="en">(Scope)</span></h3>
-            <p>วารสาร<span class="cj-nw">ชมรมญาติธรรม</span> <span class="cj-kw">พุทธธรรมกรรมฐาน</span> เป็น<span class="cj-nw">สื่อกลาง</span>ใน<span class="cj-nw">การเผยแพร่</span><span class="cj-nw">ความรู้</span>ทาง<span class="cj-nw">พระพุทธศาสนา</span>และศาสตร์ที่เกี่ยวข้อง โดย<span class="cj-nw">เปิดรับ</span><span class="cj-kw">บทความวิชาการ</span> <span class="cj-nw">บทความวิจัย</span> <span class="cj-nw">บทความทั่วไป</span> <span class="cj-kw">บทความปริทัศน์</span> <span class="cj-nw">บทวิจารณ์</span>หนังสือ <span class="cj-kw">พระธรรมเทศนา</span> <span class="cj-nw">โอวาทธรรม</span> บันทึกประวัติศาสตร์ และสารคดีทาง<span class="cj-nw">พระพุทธศาสนา</span> ทั้ง<span class="cj-nw">ภาษาไทย</span>และ<span class="cj-nw">ภาษาอังกฤษ</span> โดยมีขอบเขตเนื้อหาครอบคลุมประเด็น<span class="cj-nw">ดังต่อไปนี้</span></p>
-            <ol class="cj-about-list cj-about-scope" role="list">
+            <h3><span data-text="journal-scope-title"><span class="cj-kw">ขอบเขต</span><span class="cj-kw">การตีพิมพ์</span></span> <span class="cj-about-tag" lang="en">(Scope)</span></h3>
+            <p data-text="journal-scope-intro">วารสาร<span class="cj-nw">ชมรมญาติธรรม</span> <span class="cj-kw">พุทธธรรมกรรมฐาน</span> เป็น<span class="cj-nw">สื่อกลาง</span>ใน<span class="cj-nw">การเผยแพร่</span><span class="cj-nw">ความรู้</span>ทาง<span class="cj-nw">พระพุทธศาสนา</span>และศาสตร์ที่เกี่ยวข้อง โดย<span class="cj-nw">เปิดรับ</span><span class="cj-kw">บทความวิชาการ</span> <span class="cj-nw">บทความวิจัย</span> <span class="cj-nw">บทความทั่วไป</span> <span class="cj-kw">บทความปริทัศน์</span> <span class="cj-nw">บทวิจารณ์</span>หนังสือ <span class="cj-kw">พระธรรมเทศนา</span> <span class="cj-nw">โอวาทธรรม</span> บันทึกประวัติศาสตร์ และสารคดีทาง<span class="cj-nw">พระพุทธศาสนา</span> ทั้ง<span class="cj-nw">ภาษาไทย</span>และ<span class="cj-nw">ภาษาอังกฤษ</span> โดยมีขอบเขตเนื้อหาครอบคลุมประเด็น<span class="cj-nw">ดังต่อไปนี้</span></p>
+            <ol data-text="journal-scope" class="cj-about-list cj-about-scope" role="list">
               <li><span class="cj-nw">พระพุทธศาสนา</span> <span class="cj-nw">พุทธศาสตร์</span> และ<span class="cj-nw">พุทธปรัชญา</span></li>
               <li><span class="cj-nw">พระธรรมวินัย</span> <span class="cj-nw">พระไตรปิฎก</span> และ<span class="cj-nw">หลักธรรม</span><span class="cj-nw">คำสอน</span>ทาง<span class="cj-nw">พระพุทธศาสนา</span></li>
               <li><span class="cj-nw">สมถกรรมฐาน</span> <span class="cj-kw">วิปัสสนากรรมฐาน</span> และ<span class="cj-nw">การเจริญ</span><span class="cj-nw">จิตภาวนา</span></li>
@@ -121,25 +124,25 @@
             </ol>
           </div>
           <div class="cj-about-part">
-            <h3><span class="cj-kw">กำหนด</span><span class="cj-kw">การตีพิมพ์</span> <span class="cj-about-tag" lang="en">(Publication Frequency)</span></h3>
-            <p>วารสาร<span class="cj-nw">ชมรมญาติธรรม</span> <span class="cj-kw">พุทธธรรมกรรมฐาน</span> เป็นวารสาร<span class="cj-nw">ราย 3 เดือน</span> มีกำหนด<span class="cj-nw">เผยแพร่</span><span class="cj-nw">ปีละ 4 ฉบับ</span> โดยเริ่ม<span class="cj-nw">เผยแพร่</span><span class="cj-nw">ปีที่ 1</span> ใน <span class="cj-nw">พ.ศ. 2569</span> ดังนี้</p>
-            <ul class="cj-about-issues" role="list">
-              <li><span class="cj-about-no">ฉบับที่ 1</span> <span class="cj-about-months"><span class="cj-nw">มกราคม–</span><wbr><span class="cj-nw">มีนาคม</span></span></li>
-              <li><span class="cj-about-no">ฉบับที่ 2</span> <span class="cj-about-months"><span class="cj-nw">เมษายน–</span><wbr><span class="cj-nw">มิถุนายน</span></span></li>
-              <li><span class="cj-about-no">ฉบับที่ 3</span> <span class="cj-about-months"><span class="cj-nw">กรกฎาคม–</span><wbr><span class="cj-nw">กันยายน</span></span></li>
-              <li><span class="cj-about-no">ฉบับที่ 4</span> <span class="cj-about-months"><span class="cj-nw">ตุลาคม–</span><wbr><span class="cj-nw">ธันวาคม</span></span></li>
+            <h3><span data-text="journal-frequency-title"><span class="cj-kw">กำหนด</span><span class="cj-kw">การตีพิมพ์</span></span> <span class="cj-about-tag" lang="en">(Publication Frequency)</span></h3>
+            <p data-text="journal-frequency-intro">วารสาร<span class="cj-nw">ชมรมญาติธรรม</span> <span class="cj-kw">พุทธธรรมกรรมฐาน</span> เป็นวารสาร<span class="cj-nw">ราย 3 เดือน</span> มีกำหนด<span class="cj-nw">เผยแพร่</span><span class="cj-nw">ปีละ 4 ฉบับ</span> โดยเริ่ม<span class="cj-nw">เผยแพร่</span><span class="cj-nw">ปีที่ 1</span> ใน <span class="cj-nw">พ.ศ. 2569</span> ดังนี้</p>
+            <ul data-text="journal-issues" class="cj-about-issues" role="list">
+              <li><span class="cj-about-no" data-k>ฉบับที่ 1</span> <span class="cj-about-months" data-v><span class="cj-nw">มกราคม–</span><wbr><span class="cj-nw">มีนาคม</span></span></li>
+              <li><span class="cj-about-no" data-k>ฉบับที่ 2</span> <span class="cj-about-months" data-v><span class="cj-nw">เมษายน–</span><wbr><span class="cj-nw">มิถุนายน</span></span></li>
+              <li><span class="cj-about-no" data-k>ฉบับที่ 3</span> <span class="cj-about-months" data-v><span class="cj-nw">กรกฎาคม–</span><wbr><span class="cj-nw">กันยายน</span></span></li>
+              <li><span class="cj-about-no" data-k>ฉบับที่ 4</span> <span class="cj-about-months" data-v><span class="cj-nw">ตุลาคม–</span><wbr><span class="cj-nw">ธันวาคม</span></span></li>
             </ul>
-            <p>วารสารมุ่ง<span class="cj-nw">เผยแพร่</span><span class="cj-nw">องค์ความรู้</span>สู่สาธารณชน เพื่อประโยชน์ใน<span class="cj-nw">การศึกษา</span> ค้นคว้า อ้างอิง <span class="cj-nw">การประพฤติ</span><span class="cj-nw">ปฏิบัติธรรม</span> และ<span class="cj-nw">การสืบทอด</span><span class="cj-nw">พระพุทธศาสนา</span> โดยไม่จำกัดเฉพาะสมาชิก<span class="cj-nw">ชมรมญาติธรรม</span> <span class="cj-kw">พุทธธรรมกรรมฐาน</span></p>
+            <p data-text="journal-frequency-outro">วารสารมุ่ง<span class="cj-nw">เผยแพร่</span><span class="cj-nw">องค์ความรู้</span>สู่สาธารณชน เพื่อประโยชน์ใน<span class="cj-nw">การศึกษา</span> ค้นคว้า อ้างอิง <span class="cj-nw">การประพฤติ</span><span class="cj-nw">ปฏิบัติธรรม</span> และ<span class="cj-nw">การสืบทอด</span><span class="cj-nw">พระพุทธศาสนา</span> โดยไม่จำกัดเฉพาะสมาชิก<span class="cj-nw">ชมรมญาติธรรม</span> <span class="cj-kw">พุทธธรรมกรรมฐาน</span></p>
           </div>
           <div class="cj-about-part">
-            <h3><span class="cj-kw">ค่าธรรมเนียม</span><span class="cj-kw">การตีพิมพ์</span></h3>
-            <p class="cj-about-free"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8.4 12.3 2.5 2.5 4.7-5.1"/></svg><span><span class="cj-kw">ไม่มีการเรียกเก็บ</span><span class="cj-kw">ค่าธรรมเนียม</span><span class="cj-kw">การตีพิมพ์</span><span class="cj-kw">ทุกขั้นตอน</span></span></p>
+            <h3><span data-text="journal-fees-title"><span class="cj-kw">ค่าธรรมเนียม</span><span class="cj-kw">การตีพิมพ์</span></span></h3>
+            <p class="cj-about-free"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8.4 12.3 2.5 2.5 4.7-5.1"/></svg><span data-text="journal-fees"><span class="cj-kw">ไม่มีการเรียกเก็บ</span><span class="cj-kw">ค่าธรรมเนียม</span><span class="cj-kw">การตีพิมพ์</span><span class="cj-kw">ทุกขั้นตอน</span></span></p>
           </div>
           <!-- ขั้นตอนการพิจารณาบทความ จริยธรรมการตีพิมพ์ รูปแบบบทความ และหลักเกณฑ์การอ้างอิง: ข้อความยาว จึงพับไว้ กดหัวข้อเพื่อเปิด
                (ข้อความจากเอกสารของกองบรรณาธิการ แก้ที่นี่โดยตรง: หัวข้อย่อยใช้ h4/h5 รายการที่มีเลขกำกับใช้ ol.cj-doc-list) -->
           <details class="cj-about-part cj-about-more cj-anchor" id="cj-process">
-          <summary><h3><span class="cj-kw">ขั้นตอน</span><span class="cj-kw">การพิจารณา</span><span class="cj-kw">บทความ</span><span class="cj-kw">เพื่อตีพิมพ์</span> <span class="cj-about-tag" lang="en">(Publication Process)</span></h3></summary>
-          <div class="cj-doc">
+          <summary><h3><span data-text="journal-process-title"><span class="cj-kw">ขั้นตอน</span><span class="cj-kw">การพิจารณา</span><span class="cj-kw">บทความ</span><span class="cj-kw">เพื่อตีพิมพ์</span></span> <span class="cj-about-tag" lang="en">(Publication Process)</span></h3></summary>
+          <div data-text="journal-process" class="cj-doc">
           <p>วารสารชมรมญาติธรรม พุทธธรรมกรรมฐาน ให้ความสำคัญกับคุณภาพ ความถูกต้อง ความน่าเชื่อถือ และจริยธรรมในการเผยแพร่ผลงาน โดยกำหนดกระบวนการพิจารณาบทความอย่างเป็นระบบ โปร่งใส และเป็นธรรม เพื่อให้ผลงานที่ได้รับการตีพิมพ์มีคุณภาพทางวิชาการและเป็นประโยชน์ต่อพระพุทธศาสนาและสังคม ดังนี้</p>
           <h4>1. การส่งบทความ (Manuscript Submission)</h4>
           <p>ผู้เขียนสามารถส่งบทความต้นฉบับเพื่อขอรับการพิจารณาตีพิมพ์</p>
@@ -189,8 +192,8 @@
           </div>
           </details>
           <details class="cj-about-part cj-about-more cj-anchor" id="cj-ethics">
-          <summary><h3><span class="cj-kw">จริยธรรม</span><span class="cj-kw">การตีพิมพ์</span> <span class="cj-about-tag" lang="en">(Publication Ethics)</span></h3></summary>
-          <div class="cj-doc">
+          <summary><h3><span data-text="journal-ethics-title"><span class="cj-kw">จริยธรรม</span><span class="cj-kw">การตีพิมพ์</span></span> <span class="cj-about-tag" lang="en">(Publication Ethics)</span></h3></summary>
+          <div data-text="journal-ethics" class="cj-doc">
           <p>วารสารชมรมญาติธรรม พุทธธรรมกรรมฐาน มุ่งมั่นดำเนินงานภายใต้หลักความซื่อสัตย์ทางวิชาการ ความถูกต้อง ความโปร่งใส ความเป็นกลาง และความรับผิดชอบต่อสังคม ควบคู่กับหลักพระธรรมวินัยและคุณธรรมทางพระพุทธศาสนา เพื่อรักษาคุณภาพและความน่าเชื่อถือของผลงานที่ได้รับการเผยแพร่ วารสารจึงกำหนดหลักจริยธรรมการตีพิมพ์สำหรับผู้เขียน บรรณาธิการ กองบรรณาธิการ และผู้ทรงคุณวุฒิประเมินบทความ ดังต่อไปนี้</p>
           <h4>1. บทบาทและหน้าที่ของผู้เขียน (Duties of Authors)</h4>
           <h5>1.1 ความเป็นต้นฉบับของผลงาน</h5>
@@ -281,8 +284,8 @@
           </div>
           </details>
           <details class="cj-about-part cj-about-more cj-anchor" id="cj-guidelines">
-          <summary><h3><span class="cj-kw">รูปแบบ</span><span class="cj-kw">บทความ</span><span class="cj-kw">และหลักเกณฑ์</span><span class="cj-kw">การจัดเตรียม</span><span class="cj-kw">ต้นฉบับ</span> <span class="cj-about-tag" lang="en">(Author Guidelines)</span></h3></summary>
-          <div class="cj-doc">
+          <summary><h3><span data-text="journal-guidelines-title"><span class="cj-kw">รูปแบบ</span><span class="cj-kw">บทความ</span><span class="cj-kw">และหลักเกณฑ์</span><span class="cj-kw">การจัดเตรียม</span><span class="cj-kw">ต้นฉบับ</span></span> <span class="cj-about-tag" lang="en">(Author Guidelines)</span></h3></summary>
+          <div data-text="journal-guidelines" class="cj-doc">
           <p>วารสารชมรมญาติธรรม พุทธธรรมกรรมฐาน เปิดรับบทความภาษาไทยและภาษาอังกฤษจากพระภิกษุ สามเณร นักวิชาการ นักวิจัย นักศึกษา ผู้ปฏิบัติธรรม และประชาชนทั่วไป โดยผู้เขียนต้องจัดเตรียมต้นฉบับให้มีความถูกต้อง สมบูรณ์ และเป็นไปตามหลักเกณฑ์ที่วารสารกำหนด ดังต่อไปนี้</p>
           <h4>1. ประเภทบทความที่รับตีพิมพ์</h4>
           <ol class="cj-doc-list" role="list">
@@ -410,8 +413,8 @@
           </div>
           </details>
           <details class="cj-about-part cj-about-more cj-anchor" id="cj-references">
-          <summary><h3><span class="cj-kw">หลักเกณฑ์</span><span class="cj-kw">การอ้างอิง</span><span class="cj-kw">และการจัดทำ</span><span class="cj-kw">เอกสาร</span><span class="cj-kw">อ้างอิง</span> <span class="cj-about-tag" lang="en">(References)</span></h3></summary>
-          <div class="cj-doc">
+          <summary><h3><span data-text="journal-references-title"><span class="cj-kw">หลักเกณฑ์</span><span class="cj-kw">การอ้างอิง</span><span class="cj-kw">และการจัดทำ</span><span class="cj-kw">เอกสาร</span><span class="cj-kw">อ้างอิง</span></span> <span class="cj-about-tag" lang="en">(References)</span></h3></summary>
+          <div data-text="journal-references" class="cj-doc">
           <p>วารสารชมรมญาติธรรม พุทธธรรมกรรมฐาน กำหนดให้บทความใช้ระบบการอ้างอิงตามรูปแบบของสมาคมจิตวิทยาอเมริกัน ฉบับที่ 7 (American Psychological Association: APA 7th Edition) โดยใช้ระบบนาม–ปี (Author–Date Citation System) สำหรับการอ้างอิงในเนื้อหาและการจัดทำรายการเอกสารอ้างอิงท้ายบทความ ทั้งนี้ สำหรับเอกสารทางพระพุทธศาสนาและเอกสารทางกฎหมาย ให้ใช้รูปแบบเฉพาะที่วารสารกำหนดโดยประยุกต์จากหลักการของ APA 7th Edition</p>
           <h4>1. การอ้างอิงแทรกในเนื้อหา (In-text Citation)</h4>
           <h5>1. ผู้แต่งจำนวน 1 คน</h5>

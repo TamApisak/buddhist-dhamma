@@ -33,7 +33,7 @@ import { articleHtmlToText, articleTextToHtml, paragraphsToText, textToParagraph
 import {
   ARTICLE_TOPICS, CLUB_JOURNAL_LIMITS, CLUB_JOURNAL_MONTHS, HOME_BANNER, URL_MAX, articleBodyCheck, articleStoredText,
   buddhistYearProblem, cleanLine, cleanText, clubJournalId, issueLinkProblem, paragraphsSecretProblem, reservedIdProblem,
-  secretProblem, sitePathProblem, urlProblem, youtubeIdOf,
+  secretProblem, sitePathProblem, urlProblem, youtubeIdOf, TEXT_REQUIRED, textSlotClean, textSlotProblem,
 } from '../public/rules.js';
 
 /** Thrown by an apply() function when validation fails; the API answers 400 `invalid` with fields. */
@@ -50,7 +50,7 @@ export class ValidationError extends Error {
 const ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const ID_MAX = Object.freeze({
   teachers: 60, academic: 80, journals: 60, media: 80, activities: 80, articles: 80, teachings: 60, 'club-journal': 20,
-  'home-banner': 20,
+  'home-banner': 20, 'site-text': 60, 'page-text': 60, 'journal-text': 60,
 });
 
 /** true when `id` is a valid id for that kind (a key of KINDS in codec.js). */
@@ -120,6 +120,7 @@ const MSG = Object.freeze({
   clubContentsTitle: 'กรุณากรอกชื่อเรื่อง',
   clubId: 'รหัสฉบับไม่ตรงกับปีที่และฉบับที่ กรุณาโหลดหน้าใหม่',
   bannerAlt: 'กรุณาใส่คำอธิบายภาพ',
+  textSlotNew: 'ข้อความในหน้าเว็บเพิ่มจากระบบผู้ดูแลไม่ได้ ผู้พัฒนาต้องเพิ่มจุดนี้ในหน้าเว็บก่อน',
   bannerId: `หน้าแรกมีภาพแบนเนอร์ได้ภาพเดียว รหัสต้องเป็น ${HOME_BANNER.id}`,
 });
 
@@ -913,4 +914,30 @@ export function validateHomeBanner(input, options) {
   const createId = isCreate ? (id !== undefined ? id : isPlainObject(input) ? own(input, 'id') : undefined) : undefined;
   return validateEntry('home-banner', input, options, (c, data, existing) => homeBannerRules(c, data, existing, createId),
     (entryId) => [['id', entryId]]);
+}
+
+// ---------------------------------------------------------------- text spots of the pages (ข้อความหน้าเว็บ)
+
+/**
+ * One text spot of content/site-text.js, page-text.js or journal-text.js (DESIGN.md §11.3): `text`
+ * is the only input, read in the stored entry's `format` (textSlotClean, textSlotProblem in
+ * public/rules.js). A spot is never created here: its id must be on a page (data-text) first, so
+ * a create is refused, and the Worker routes no DELETE for these kinds.
+ */
+function textSlotRules(c, input, existing) {
+  if (!existing) return c.fail('id', MSG.textSlotNew);
+  const format = own(existing, 'format');
+  const raw = asString(own(input, 'text'));
+  if (raw === null) return c.fail('text', MSG.type);
+  const value = textSlotClean(format, raw);
+  const problem = textSlotProblem(format, value, { required: TEXT_REQUIRED.includes(existing.id) });
+  if (problem) return c.fail('text', problem);
+  const secret = newSecretProblem(value, value === storedOf(existing, 'text'));
+  if (secret) return c.fail('text', secret);
+  c.set('text', value);
+}
+
+/** TextSlotInput -> { ok, value } | { ok: false, fields }, for one of TEXT_KINDS. */
+export function validateTextSlot(kind) {
+  return (input, options) => validateEntry(kind, input, options, textSlotRules, () => []);
 }

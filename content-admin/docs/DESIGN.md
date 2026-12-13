@@ -214,11 +214,12 @@ All bodies are JSON. `hash` is the entry hash from §8. Every write that changes
 | `GET /api/academic` | | `{ items: [AcademicView] }` | |
 | `PUT /api/academic/:id` | `{ baseHash, item: AcademicInput }` | `{ item: AcademicView, commitUrl, created }` | a new article goes first |
 | `DELETE /api/academic/:id` | `{ baseHash }` | `{ commitUrl }` | |
-| `GET /api/<kind>` | | `{ items: [View] }` | `<kind>`: journals, media, activities, articles, teachings, club-journal, home-banner |
+| `GET /api/<kind>` | | `{ items: [View] }` | `<kind>`: journals, media, activities, articles, teachings, club-journal, home-banner, site-text, page-text, journal-text |
 | `PUT /api/<kind>/:id` | `{ baseHash, item: Input }` | `{ item: View, commitUrl, created }` | new media, activities, articles, teachings and club journal issues go first; a new journal goes last |
 | `PUT /api/club-journal/:id` | `{ baseHash, item: ClubJournalInput, cover: { image906, image453 } }` | as above | `cover` is required on create and may be left out on update (§11.1) |
+| `PUT /api/<text kind>/:id` | `{ baseHash, item: { text } }` | as above | site-text, page-text and journal-text: an existing spot only, and every `DELETE` gets 404 `not_found` (§11.3) |
 | `PUT /api/home-banner/banner` | `{ baseHash, item: HomeBannerInput, banner: { image2000, image1000 } }` | as above | the banner's only write: any other id, and every `DELETE`, gets 404 `not_found`; `banner` is required on create and may be left out on update (§11.2) |
-| `DELETE /api/<kind>/:id` | `{ baseHash }` | `{ commitUrl }` | a club journal issue's covers are deleted in the same commit; not for home-banner |
+| `DELETE /api/<kind>/:id` | `{ baseHash }` | `{ commitUrl }` | a club journal issue's covers are deleted in the same commit; not for home-banner or the text kinds |
 | `GET /api/history?limit=50` | | `{ items: [{ at, email, kind, id, action, commitUrl }] }` | newest first, limit at most 100 |
 
 - `:id` must pass the id rule (§7), or the request gets 400 `invalid`.
@@ -590,12 +591,15 @@ window.TEACHERS = [
   - Teachings: id, pali, thai, source, topic.
   - Club journal: id, volume, number, year, months, scene, link.
   - Home page banner: id, alt, width, height, v.
+  - Text spots (all three kinds): id, page, label, format, text.
   Existing entries keep their key order. Only new entries are ordered.
 - `KINDS` maps each kind to its file and global: teachers (`content/teachers.js`, `TEACHERS`), academic
   (`content/academic.js`, `ACADEMIC`), journals (`content/journals.js`, `JOURNALS`), media (`content/media.js`,
   `MEDIA`), activities (`content/activities.js`, `ACTIVITIES`), articles (`content/articles.js`, `ARTICLES`),
-  teachings (`content/teachings.js`, `TEACHINGS`), club-journal (`content/club-journal.js`, `CLUB_JOURNAL`) and
-  home-banner (`content/home-banner.js`, `HOME_BANNER`).
+  teachings (`content/teachings.js`, `TEACHINGS`), club-journal (`content/club-journal.js`, `CLUB_JOURNAL`),
+  home-banner (`content/home-banner.js`, `HOME_BANNER`), and the text spots (§11.3): site-text
+  (`content/site-text.js`, `SITE_TEXT`), page-text (`content/page-text.js`, `PAGE_TEXT`) and journal-text
+  (`content/journal-text.js`, `JOURNAL_TEXT`).
 
 One-time conversion (`tools/content-format.mjs convert`):
 - Evaluate the current file in a `node:vm` context that has only `window = {}`.
@@ -1012,6 +1016,58 @@ The entry is never deleted (§6), so the home page always has a banner unless th
   saved through the admin sets them all; after replacing the files by hand, set `height` and `v` as the file's header
   says (`git hash-object assets/images/home/banner-2000.jpg`, first 8 characters).
 
+### 11.3 Text spots of the pages
+
+Added on 13 Dec 2026. Text on the site's own pages, which was written in the HTML, is edited in the admin, without
+changing a page's layout, classes or icons. Three kinds, one file each, all with the entry
+`{ id, page, label, format, text }` (`KEY_ORDER`):
+
+- `page-text` (`content/page-text.js`, `PAGE_TEXT`): index, about, kammathan and contact (80 spots on 13 Dec 2026).
+- `journal-text` (`content/journal-text.js`, `JOURNAL_TEXT`): journals.html's intro and its "เกี่ยวกับวารสาร"
+  section, the four folded policy documents included (21 spots).
+- `site-text` (`content/site-text.js`, `SITE_TEXT`): `site-description`, `site-footer-note`, `site-facebook-url` and
+  `site-facebook-backup-url`, which `js/text-slots.js` puts into `window.SITE` (`description`, `footerNote`,
+  `facebookUrl`, `facebookDirectUrl`) before `js/main.js` builds the header and footer.
+
+The site side:
+- A spot is an element with `data-text="<id>"`. Every page that loads content/site.js also loads site-text.js, its
+  page's text file (if any) and `js/text-slots.js`, in that order, before js/main.js (404.html chains them in its
+  loader). main.js builds the header and footer as soon as it runs, so the order matters.
+- `js/text-slots.js` reads each spot's text in its `format`: `line` (up to 3 lines, joined with `<br>`), `para`,
+  `paras` (blank-line paragraphs), `list` (a line per item, cloned from the first child, text into `[data-v]` or
+  the item), `pairs` (blank-line blocks: the first line into `[data-k]`, the rest into `[data-v]`, a last line that
+  is only a link into `[data-l]`'s href), `doc` (`##` h4, `###` h5, `####` p.cj-doc-label, `>` p.cj-doc-eg, `- `
+  ul.cj-doc-bullets, `1.` / `(1)` / `1.1` ol.cj-doc-list with span.cj-doc-no, `|` rows in div.cj-doc-table with a
+  thead) and `url`. Inline: `**bold**`, `[text](target)` with an https URL, `mailto:`, a page of the site
+  (`name.html` with an optional query or fragment) or `facebook` (SITE.facebookUrl), and bare https URLs and emails
+  as links. External links open in a new tab with a hidden "(เปิดในแท็บใหม่)". It builds DOM nodes, never HTML from
+  text; a target it cannot use stays plain text.
+- A spot whose text reads the same as the HTML (`sig`: the text, each element's tag and class, and each link's
+  href, ignoring span, wbr, svg and .visually-hidden) keeps the HTML as it is, with its hand-tuned line breaks.
+  Otherwise the spot is rebuilt from the text. An empty text hides the spot. `TextSlots.report()` in the console
+  lists the spots that were rebuilt: after a hand edit of the HTML, its spot must be updated in the content file too.
+
+The admin side:
+- `public/rules.js`: `TEXT_KINDS`, `TEXT_FORMATS` (the longest text per format: line 400 and 3 lines, para 3,000,
+  paras 12,000, list 12,000 and 100 items, pairs 12,000 and 50 blocks, doc 40,000, url `URL_MAX`), `TEXT_REQUIRED`
+  (`site-description`; a url is never empty either), `TEXT_PAGES` (the groups of the list, with the page each one
+  opens), `textSlotClean` (cleanText; a `line` trims each line and drops blank ones; a `url` is one line),
+  `textLinkProblem` and `textSlotProblem`. The link check takes a target up to the first `)` or space, so
+  `[x](javascript:alert(1))`, which the site would leave as text, is refused with its label too.
+- `validateTextSlot(kind)`: the only input is `text`; `page`, `label` and `format` stay as stored. A create is
+  refused (`MSG.textSlotNew`), and `matchRoute` routes only `PUT` for these kinds (a `DELETE` gets 404). A changed
+  text is checked for secrets; an unchanged one is not (§8).
+- The editor UI: one tab per kind (ข้อความหน้าเว็บ, เกี่ยวกับวารสาร next to วารสารชมรม, ข้อมูลทั่วไป before
+  ประวัติการแก้ไข). `fixed` in `KINDS` takes away the add button, the "new" form (its address goes to the list) and
+  the delete panel. The list is grouped by page (`groupOf`, an h2 per page with h3 card titles); a card shows the
+  label and the first 140 characters of the text. The form has one field of type `pagetext`, whose spec comes from the
+  entry's format (`fieldsFor`, read through `FormView.fieldSpec`): its rows, its limit and counter, and a hint with the
+  marks of that format. "ดูหน้านี้บนเว็บไซต์" opens the spot's page.
+- Commit subjects: `แก้ไขข้อความหน้าเว็บ`, `แก้ไขข้อความเกี่ยวกับวารสาร`, `แก้ไขข้อมูลทั่วไปของเว็บไซต์`.
+- New spots are added by a developer: the `data-text` mark in the page, the entry in the content file, and the frozen
+  copy in `test/fixtures/` (`test/page-text.test.mjs` checks that every mark has an entry and every entry a mark, once).
+  `tools/text-slots-extract.js` (in the site's tools/) reads a page's spots back to text in their formats.
+
 ## 12. Audit log and rate limit
 
 `src/audit.js` holds `class AuditCore`, which is pure and tested in Node. Its constructor is
@@ -1050,9 +1106,10 @@ General:
 Screens:
 - **Header:** "ระบบผู้ดูแลเนื้อหา", the club name, the signed-in email, "ดูเว็บไซต์" (SITE_URL), and "ออกจากระบบ"
   (`/cdn-cgi/access/logout`).
-- **Tabs:** ภาพหน้าแรก / ครูบาอาจารย์ / บทความวิชาการ / วารสารชมรม / วารสารวิชาการ / สื่อธรรมะ / กิจกรรม / บทความธรรมะ /
-  พุทธพจน์ / ประวัติการแก้ไข (three rows of three equal columns with ประวัติการแก้ไข across a fourth row, and two rows of
-  five from 760 px; ten labels do not fit one row of the 1,040 px page).
+- **Tabs:** ภาพหน้าแรก / ข้อความหน้าเว็บ / ครูบาอาจารย์ / บทความวิชาการ / วารสารชมรม / เกี่ยวกับวารสาร / วารสารวิชาการ /
+  สื่อธรรมะ / กิจกรรม / บทความธรรมะ / พุทธพจน์ / ข้อมูลทั่วไป / ประวัติการแก้ไข (four rows of three equal columns with
+  ประวัติการแก้ไข across a fifth row, and from 760 px three rows of five, ประวัติการแก้ไข taking the last three
+  columns; thirteen labels do not fit one row of the 1,040 px page).
 - **Single entry:** the home page banner is one entry, so its tab (`#/home-banner`) opens its form at once
   (`single` in `KINDS`): a plain heading "ภาพหน้าแรก" with an intro line, no list, no back link and no delete panel. A
   form address of it (`#/home-banner/…`) goes to `#/home-banner`, and after a save the form stays there.

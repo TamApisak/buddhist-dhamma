@@ -64,7 +64,7 @@ export const ARTICLE_TOPICS = Object.freeze(['ศีล', 'สมาธิ', '�
 /** The pages of the public site (files in the repository root) that a site link may name. */
 export const SITE_PAGES = Object.freeze([
   'index.html', 'about.html', 'kammathan.html', 'teachers.html', 'teacher.html', 'dhamma.html', 'article.html',
-  'academic.html', 'journals.html', 'media.html', 'activities.html', 'contact.html',
+  'academic.html', 'journals.html', 'journal-read.html', 'media.html', 'activities.html', 'contact.html',
 ]);
 
 const SITE_PATH = /^([a-z0-9][a-z0-9-]{0,60}\.html)(?:[?#][A-Za-z0-9._~=&%-]{1,200})?$/;
@@ -798,4 +798,86 @@ const GENERATED_IDS = Object.freeze({ academic: /^paper-\d+-title$/, journals: /
 export function reservedIdProblem(id, kind) {
   if (!Object.hasOwn(PAGE_IDS, kind) || typeof id !== 'string') return null;
   return PAGE_IDS[kind].has(id) || GENERATED_IDS[kind].test(id) ? RULE_MESSAGES.idReserved : null;
+}
+
+/*
+ * Text spots of the site's pages (DESIGN.md §11.3): content/site-text.js (window.SITE_TEXT, the
+ * site-wide settings js/text-slots.js puts into window.SITE), content/page-text.js (PAGE_TEXT: the
+ * home, about, kammathan and contact pages) and content/journal-text.js (JOURNAL_TEXT: journals.html).
+ * Each entry is one spot: { id, page, label, format, text }. Only `text` is an input; the rest is
+ * set by hand with the page's HTML (data-text="<id>") and never changes in the admin, which also
+ * never adds or deletes a spot. `format` says how js/text-slots.js reads the text (TEXT_FORMATS).
+ */
+export const TEXT_KINDS = Object.freeze(['site-text', 'page-text', 'journal-text']);
+
+/** Longest text per format, and for line, list and pairs the most lines or items. */
+export const TEXT_FORMATS = Object.freeze({
+  line: Object.freeze({ max: 400, lines: 3 }),
+  para: Object.freeze({ max: 3000 }),
+  paras: Object.freeze({ max: 12000 }),
+  list: Object.freeze({ max: 12000, items: 100 }),
+  pairs: Object.freeze({ max: 12000, items: 50 }),
+  doc: Object.freeze({ max: 40000 }),
+  url: Object.freeze({ max: URL_MAX }),
+});
+
+/** Spots that may not be empty (a url is never empty either): the footer always has a description. */
+export const TEXT_REQUIRED = Object.freeze(['site-description']);
+
+/** The pages the spots are on, in the order the admin lists them, with the page each one opens. */
+export const TEXT_PAGES = Object.freeze({
+  site: Object.freeze({ title: 'ทุกหน้า', href: 'index.html' }),
+  home: Object.freeze({ title: 'หน้าแรก', href: 'index.html' }),
+  about: Object.freeze({ title: 'ชมรมญาติธรรมฯ', href: 'about.html' }),
+  kammathan: Object.freeze({ title: 'ชมรมพุทธธรรมกรรมฐาน', href: 'kammathan.html' }),
+  contact: Object.freeze({ title: 'ติดต่อเรา', href: 'contact.html' }),
+  journals: Object.freeze({ title: 'วารสาร', href: 'journals.html' }),
+});
+
+const TEXT_MESSAGES = Object.freeze({
+  required: 'กรุณาใส่ข้อความ',
+  tooLong: (n) => `ยาวเกินไป ใส่ได้ไม่เกิน ${n.toLocaleString('en-US')} ตัวอักษร`,
+  lines: (n) => `ขึ้นบรรทัดใหม่ได้ไม่เกิน ${n} บรรทัด`,
+  items: (n) => `ใส่ได้ไม่เกิน ${n} ข้อ`,
+  link: (label) => `ลิงก์ “${label}” ใช้ไม่ได้: ใส่ลิงก์เต็มที่ขึ้นต้นด้วย https:// ชื่อหน้าในเว็บไซต์ชมรม เช่น contact.html อีเมลแบบ mailto:ชื่อ@โดเมน หรือคำว่า facebook`,
+});
+
+// [text](target: the target runs to the first ) or space, so a target with "(" in it, which
+// js/text-slots.js leaves as plain text, is named too ("javascript:alert(1)" is checked as "javascript:alert(1").
+const TEXT_LINK = /\[([^[\]\n]+)\]\(([^)\s]*)/g;
+const MAILTO = /^mailto:[^\s"'<>\\:/]+@[^\s"'<>\\:/]+$/;
+
+/** The text of a spot as the Worker stores it: one line for url, else line breaks kept (cleanText). */
+export function textSlotClean(format, raw) {
+  if (format === 'url') return cleanLine(raw);
+  const text = cleanText(raw);
+  // A heading's line breaks are its only breaks: each line is trimmed and blank lines dropped.
+  if (format === 'line') return text.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+  return text;
+}
+
+/** The Thai message for a link target in [text](target) that js/text-slots.js cannot use, or null. */
+export function textLinkProblem(target) {
+  if (target === 'facebook' || MAILTO.test(target)) return null;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(target)) return urlProblem(target);
+  return sitePathProblem(target);
+}
+
+/**
+ * The Thai message for a spot's cleaned text (textSlotClean) in `format`, or null when it can be
+ * stored. `required` says it may not be empty. Secrets are checked by the caller.
+ */
+export function textSlotProblem(format, text, { required = false } = {}) {
+  const spec = Object.hasOwn(TEXT_FORMATS, format) ? TEXT_FORMATS[format] : null;
+  if (!spec) return 'รูปแบบข้อมูลไม่ถูกต้อง';
+  if (!text) return required || format === 'url' ? TEXT_MESSAGES.required : null;
+  if (text.length > spec.max) return TEXT_MESSAGES.tooLong(spec.max);
+  if (format === 'url') return urlProblem(text);
+  if (format === 'line') return text.split('\n').length > spec.lines ? TEXT_MESSAGES.lines(spec.lines) : null;
+  if (format === 'list' && text.split('\n').filter((l) => l.trim()).length > spec.items) return TEXT_MESSAGES.items(spec.items);
+  if (format === 'pairs' && text.split(/\n\s*\n/).filter((b) => b.trim()).length > spec.items) return TEXT_MESSAGES.items(spec.items);
+  for (const m of text.matchAll(TEXT_LINK)) {
+    if (textLinkProblem(m[2])) return TEXT_MESSAGES.link(m[1].length > 40 ? `${m[1].slice(0, 40)}…` : m[1]);
+  }
+  return null;
 }

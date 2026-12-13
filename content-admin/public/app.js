@@ -44,6 +44,7 @@ import {
   ARTICLE_TOPICS, CLUB_JOURNAL_LIMITS, CLUB_JOURNAL_MONTHS, HOME_BANNER, RULE_MESSAGES, articleBodyCheck, articleStoredText,
   articleTextLength, bannerSmallHeight, buddhistYearProblem, cleanLine, cleanText, clubJournalId, issueLinkProblem, linkedFrom,
   paragraphsSecretProblem, reservedIdProblem, secretProblem, sitePathProblem, urlProblem, youtubeIdOf,
+  TEXT_FORMATS, TEXT_PAGES, TEXT_REQUIRED, textSlotClean, textSlotProblem,
 } from './rules.js';
 import {
   displayText, editorChanges, isObject, mergeTyped, paragraphsOf, previousRows, sameParagraphs,
@@ -432,6 +433,57 @@ const sampleBadge = (item) => (item && item.sample === true ? { text: 'ตัว
 const issueNumbers = (item) => Number(item.volume) > 0 && Number(item.number) > 0;
 
 /** Club journal issues newest first: by volume, then number, as the site orders them (js/journals.js). */
+/*
+ * Text spots of the site's pages (DESIGN.md §11.3): content/page-text.js, journal-text.js and
+ * site-text.js. Every entry is one spot of a page with one field, `text`, read in the entry's own
+ * format (TEXT_FORMATS); the hint says how the site (js/text-slots.js) reads it. The spots are set
+ * with the pages' HTML, so the admin never adds or deletes one (KINDS[kind].fixed).
+ */
+const TEXT_LINK_HINT = 'ลิงก์: [ข้อความ](https://…) หรือ [ข้อความ](contact.html) หรือ [ข้อความ](facebook) สำหรับเพจ Facebook ของชมรม ลิงก์ https:// และอีเมลที่พิมพ์ไว้เฉย ๆ เป็นลิงก์ให้เอง ตัวหนา: **ข้อความ**';
+const TEXT_HINTS = {
+  line: 'ข้อความสั้น ขึ้นบรรทัดใหม่ได้ไม่เกิน 3 บรรทัด (ใช้ตัดบรรทัดในหัวข้อ)',
+  para: 'ย่อหน้าเดียว ถ้าขึ้นบรรทัดใหม่ หน้าเว็บจะต่อเป็นบรรทัดเดียวกัน',
+  paras: 'เว้นบรรทัดว่าง 1 บรรทัดระหว่างย่อหน้า',
+  list: 'บรรทัดละ 1 ข้อ',
+  pairs: 'แต่ละข้อ: บรรทัดแรกเป็นหัวข้อ บรรทัดต่อไปเป็นรายละเอียด และเว้นบรรทัดว่าง 1 บรรทัดระหว่างข้อ',
+  doc: 'เว้นบรรทัดว่างระหว่างย่อหน้า · ## หัวข้อ · ### หัวข้อย่อย · #### ป้ายกำกับเล็ก · > ตัวอย่าง (กล่องสีครีม บรรทัดละกล่อง) · - รายการจุด · 1. หรือ (1) หรือ 1.1 นำหน้ารายการที่มีเลข · | ช่อง | ช่อง | แถวของตาราง (แถวแรกเป็นหัวตาราง)',
+  url: 'ลิงก์เต็มที่ขึ้นต้นด้วย https://',
+};
+const TEXT_ROWS = { line: 2, para: 4, paras: 8, list: 8, pairs: 10, doc: 18, url: 1 };
+
+/** The `text` field of a spot, for its format. */
+function textFieldsFor(item) {
+  const format = item && Object.hasOwn(TEXT_FORMATS, item.format) ? item.format : 'para';
+  const required = format === 'url' || Boolean(item && TEXT_REQUIRED.includes(item.id));
+  // The format's marks, then (in its own paragraph) the links and bold, and what an empty text does.
+  const hint = required ? TEXT_HINTS[format] : `${TEXT_HINTS[format]} (ถ้าลบข้อความทั้งหมด ส่วนนี้จะไม่แสดงบนเว็บ)`;
+  return {
+    text: {
+      type: 'pagetext', input: format === 'url' ? 'url' : null, format, max: TEXT_FORMATS[format].max, rows: TEXT_ROWS[format],
+      label: 'ข้อความ', hint, hint2: ['line', 'url'].includes(format) ? null : TEXT_LINK_HINT, requiredMsg: required ? 'กรุณาใส่ข้อความ' : null,
+    },
+  };
+}
+
+/** A spot's text in one short line, for its card. */
+function textPreview(text) {
+  const flat = String(text || '').replace(/\s*\n+\s*/g, ' / ').trim();
+  return flat.length > 140 ? `${flat.slice(0, 140)}…` : flat;
+}
+
+const TEXT_KIND = {
+  fixed: true,
+  fields: textFieldsFor(null),
+  fieldsFor: textFieldsFor,
+  sections: [{ title: 'ข้อความ', fields: ['text'] }],
+  inputKeys: ['text'],
+  groupOf: (item) => item.page,
+  groupTitle: (group) => (Object.hasOwn(TEXT_PAGES, group) ? TEXT_PAGES[group].title : String(group)),
+  groupOrder: Object.keys(TEXT_PAGES),
+  nameOf: (item) => (item && (item.label || item.id)) || '',
+  card: (item) => ({ title: item.label || item.id, sub: textPreview(item.text) || '(ไม่แสดงบนเว็บ: ข้อความว่าง)' }),
+};
+
 function newestIssueFirst(a, b) {
   const key = (x) => (issueNumbers(x) ? [Number(x.volume), Number(x.number)] : [0, 0]);
   const [av, an] = key(a);
@@ -643,6 +695,30 @@ const KINDS = {
     existsAdvice: 'มีผู้ตั้งภาพหน้าแรกไว้แล้ว กด “โหลดข้อมูลล่าสุด” เพื่อเปิดภาพนั้น ระบบจะแสดงช่องที่คุณพิมพ์ไว้ให้เทียบ',
     nameOf: () => 'ภาพแบนเนอร์หน้าแรก',
   },
+  'page-text': {
+    ...TEXT_KIND,
+    title: 'ข้อความหน้าเว็บ',
+    intro: 'ข้อความในหน้าแรก ชมรมญาติธรรมฯ ชมรมพุทธธรรมกรรมฐาน และติดต่อเรา แต่ละรายการคือข้อความหนึ่งจุดบนหน้าเว็บ เลือกรายการที่ต้องการแก้',
+    editEyebrow: 'แก้ไขข้อความหน้าเว็บ',
+    backLabel: 'กลับไปรายการข้อความหน้าเว็บ',
+    emptyText: 'ยังไม่มีข้อความ',
+  },
+  'journal-text': {
+    ...TEXT_KIND,
+    title: 'เกี่ยวกับวารสาร',
+    intro: 'ข้อความในหน้าวารสาร: คำนำบนสุดของหน้า และส่วน “เกี่ยวกับวารสาร” ทั้งหมด รวม 4 หัวข้อที่พับไว้ (ขั้นตอนการพิจารณาบทความ จริยธรรม รูปแบบบทความ และหลักเกณฑ์การอ้างอิง)',
+    editEyebrow: 'แก้ไขข้อความเกี่ยวกับวารสาร',
+    backLabel: 'กลับไปรายการข้อความเกี่ยวกับวารสาร',
+    emptyText: 'ยังไม่มีข้อความ',
+  },
+  'site-text': {
+    ...TEXT_KIND,
+    title: 'ข้อมูลทั่วไป',
+    intro: 'ข้อความในส่วนท้ายของทุกหน้า และลิงก์เพจ Facebook ของชมรม ซึ่งปุ่มและลิงก์ Facebook ทุกจุดของเว็บไซต์ใช้',
+    editEyebrow: 'แก้ไขข้อมูลทั่วไป',
+    backLabel: 'กลับไปรายการข้อมูลทั่วไป',
+    emptyText: 'ยังไม่มีข้อมูล',
+  },
 };
 
 /**
@@ -704,6 +780,9 @@ const ACTION_LABELS = {
   articles: { create: 'เพิ่มบทความธรรมะ', update: 'แก้ไขบทความธรรมะ', delete: 'ลบบทความธรรมะ' },
   teachings: { create: 'เพิ่มพุทธพจน์', update: 'แก้ไขพุทธพจน์', delete: 'ลบพุทธพจน์' },
   'home-banner': { create: 'ตั้งภาพหน้าแรก', update: 'แก้ไขภาพหน้าแรก' },
+  'site-text': { update: 'แก้ไขข้อมูลทั่วไปของเว็บไซต์' },
+  'page-text': { update: 'แก้ไขข้อความหน้าเว็บ' },
+  'journal-text': { update: 'แก้ไขข้อความเกี่ยวกับวารสาร' },
 };
 
 const ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -862,6 +941,7 @@ function publicPageUrl(kind, item) {
   // The shelf of the issue's volume (js/journals.js names it cj-year-<volume>).
   if (kind === 'club-journal' && issueNumbers(item)) return `${state.siteUrl}/journals.html#cj-year-${Number(item.volume)}`;
   if (kind === 'articles') return `${state.siteUrl}/article.html?id=${id}`;
+  if (KINDS[kind].fixed) return Object.hasOwn(TEXT_PAGES, item.page) ? `${state.siteUrl}/${TEXT_PAGES[item.page].href}` : null;
   if (kind === 'activities' && isPastActivity(item)) return `${publicListUrl(kind)}?tab=past`;
   return publicListUrl(kind);
 }
@@ -887,6 +967,7 @@ function isPastActivity(item) {
 const LIST_PAGES = {
   teachers: 'teachers.html', academic: 'academic.html', 'club-journal': 'journals.html', journals: 'journals.html',
   media: 'media.html', activities: 'activities.html', articles: 'dhamma.html', teachings: '', 'home-banner': '',
+  'site-text': '', 'page-text': '', 'journal-text': 'journals.html',
 };
 
 function publicListUrl(kind) {
@@ -1311,6 +1392,10 @@ async function render(hash, { force = false, initial = false } = {}) {
     hash = '#/teachers';
     history.replaceState(null, '', hash);
     route = parseRoute(hash);
+  } else if (route.view === 'form' && !route.id && KINDS[route.section].fixed) {
+    hash = `#/${route.section}`;
+    history.replaceState(null, '', hash);
+    route = parseRoute(hash);
   } else if (route.view === 'form' && KINDS[route.section].single) {
     hash = `#/${route.section}`;
     history.replaceState(null, '', hash);
@@ -1483,16 +1568,31 @@ function screenHead(title, intro, action) {
 async function listScreen(kind, { force }) {
   const items = await loadList(kind, { force });
   const cfg = KINDS[kind];
-  const add = el('a', { class: 'btn btn-primary', href: `#/${kind}/new` }, icon('plus'), el('span', { text: cfg.addLabel }));
+  const add = cfg.fixed ? null : el('a', { class: 'btn btn-primary', href: `#/${kind}/new` }, icon('plus'), el('span', { text: cfg.addLabel }));
   const card = (item, i) => {
     if (kind === 'teachers') return teacherCard(item);
     if (kind === 'academic') return articleCard(item);
     if (kind === 'club-journal') return coverCard(item, i === 0);
     return entryCard(kind, item);
   };
-  const body = items.length
-    ? el('ul', { class: `cards cards-${kind}`, role: 'list' }, (cfg.listOrder ? cfg.listOrder(items) : items).map(card))
-    : el('div', { class: 'empty' }, el('p', { text: cfg.emptyText }));
+  const cards = (list) => el('ul', { class: `cards cards-${kind}`, role: 'list' }, list.map(card));
+  let body;
+  if (!items.length) body = el('div', { class: 'empty' }, el('p', { text: cfg.emptyText }));
+  else if (cfg.groupOf) {
+    // One heading per page, in the order of cfg.groupOrder (a page it does not name goes last).
+    const groups = new Map();
+    for (const item of items) {
+      const g = cfg.groupOf(item);
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(item);
+    }
+    const rank = (g) => (cfg.groupOrder.includes(g) ? cfg.groupOrder.indexOf(g) : cfg.groupOrder.length);
+    body = el('div', { class: 'groups' }, [...groups.keys()].sort((a, b) => rank(a) - rank(b)).map((g) => {
+      const id = uid('group');
+      return el('section', { class: 'group', 'aria-labelledby': id },
+        el('h2', { class: 'group-title', id, text: `${cfg.groupTitle(g)} (${fmtNum(groups.get(g).length)})` }), cards(groups.get(g)));
+    }));
+  } else body = cards(cfg.listOrder ? cfg.listOrder(items) : items);
   return el('section', { class: 'screen' },
     screenHead(cfg.title, cfg.intro, add),
     el('p', { class: 'count', text: `ทั้งหมด ${fmtNum(items.length)} รายการ` }),
@@ -1587,8 +1687,9 @@ function entryCard(kind, item) {
   return el('li', { class: 'card' },
     el('div', { class: 'card-body' },
       badges.length ? el('p', { class: 'card-badges' }, badges.map((b) => el('span', { class: `badge ${b.cls}`, text: b.text }))) : null,
-      el('h2', { class: 'card-title clamp-3', text: card.title || name }),
-      card.sub ? el('p', { class: 'card-sub', text: card.sub }) : null,
+      // Under a page's heading (cfg.groupOf) a card's title is one level lower.
+      el(cfg.groupOf ? 'h3' : 'h2', { class: 'card-title clamp-3', text: card.title || name }),
+      card.sub ? el('p', { class: 'card-sub clamp-3', text: card.sub }) : null,
       editLink(kind, item.id, name)));
 }
 
@@ -1722,6 +1823,15 @@ class FormView {
     this.cover = Object.hasOwn(IMAGE_FIELDS, kind) ? new CoverField(this, staged, IMAGE_FIELDS[kind]) : null;
   }
 
+  /** A field's spec: a text spot's depends on its format (cfg.fieldsFor). */
+  fieldSpecs() {
+    return this.cfg.fieldsFor ? this.cfg.fieldsFor(this.item) : this.cfg.fields;
+  }
+
+  fieldSpec(key) {
+    return this.fieldSpecs()[key];
+  }
+
   // ---- building ----
 
   build() {
@@ -1768,7 +1878,7 @@ class FormView {
     if (previous) root.append(previous);
     root.append(form);
     if (this.photo) root.append(this.photo.build());
-    if (!this.isCreate && !single) root.append(this.buildDelete());
+    if (!this.isCreate && !single && !cfg.fixed) root.append(this.buildDelete());
     this.root = root;
 
     this.initialValues = this.collect();
@@ -1810,7 +1920,7 @@ class FormView {
 
   /** The field's element, or null for a field not shown for this entry (spec.onlyIf). */
   buildField(key) {
-    const spec = this.cfg.fields[key];
+    const spec = this.fieldSpec(key);
     if (spec.onlyIf && !spec.onlyIf(this.item)) return null;
     if (spec.type === 'id' && !this.isCreate) return this.buildIdDisplay(spec);
     if (spec.fixed && !this.isCreate) return this.buildFixedDisplay(key, spec);
@@ -1822,7 +1932,7 @@ class FormView {
 
   /** The value a field starts with: the stored one, or the default of a new entry. */
   startValue(key) {
-    const spec = this.cfg.fields[key];
+    const spec = this.fieldSpec(key);
     if (!this.item) {
       if (spec.type === 'list') return [];
       if (spec.type === 'pairs') return spec.minItems ? [{}] : [];
@@ -1838,7 +1948,7 @@ class FormView {
   makeInput(type, { id, value = '', lang = null, rows = 2 } = {}) {
     const base = { id, class: 'input', autocomplete: 'off' };
     let input;
-    if (type === 'longline' || type === 'paragraphs' || type === 'article') {
+    if (type === 'longline' || type === 'paragraphs' || type === 'article' || type === 'pagetext') {
       input = el('textarea', {
         ...base,
         class: `input ta-${rows}`,
@@ -1873,7 +1983,7 @@ class FormView {
   /** A labelled field with hints, an error line, the control and (for long texts) a counter. */
   buildInputField(key, spec) {
     const id = `f-${key}`;
-    const input = this.makeInput(spec.type, { id, value: this.startValue(key), lang: spec.lang || null, rows: spec.rows || 2 });
+    const input = this.makeInput(spec.input || spec.type, { id, value: this.startValue(key), lang: spec.lang || null, rows: spec.rows || 2 });
     const describedBy = [];
     const required = Boolean(spec.requiredMsg || (spec.requiredIf && spec.requiredIf(this.item)));
     const parts = [el('label', { class: 'label', for: id }, spec.label, required ? el('span', { class: 'req', text: ' (จำเป็น)' }) : null)];
@@ -1914,7 +2024,7 @@ class FormView {
     }
 
     let counter = null;
-    if (spec.max && ['line', 'longline', 'paragraphs', 'article'].includes(spec.type)) {
+    if (spec.max && ['line', 'longline', 'paragraphs', 'article', 'pagetext'].includes(spec.type)) {
       counter = el('p', { class: 'counter', hidden: true });
       parts.push(counter);
     }
@@ -2141,7 +2251,7 @@ class FormView {
    * is marked, so it is compared before anything is copied over.
    */
   buildPrevious() {
-    const rows = previousRows(this.cfg.fields, this.cfg.inputKeys,
+    const rows = previousRows(this.fieldSpecs(), this.cfg.inputKeys,
       { previousOf: this.previousOf, previousBase: this.previousBase }, (key) => this.startValueForDisplay(key));
     if (!rows.length) return null;
     const titleId = uid('prev');
@@ -2174,7 +2284,7 @@ class FormView {
   }
 
   startValueForDisplay(key) {
-    const spec = this.cfg.fields[key];
+    const spec = this.fieldSpec(key);
     const value = this.startValue(key);
     return spec.type === 'pairs' ? value.filter(isObject) : value;
   }
@@ -2238,7 +2348,7 @@ class FormView {
     const item = {};
     for (const key of this.cfg.inputKeys) {
       if (values[key] === undefined) continue;
-      const spec = this.cfg.fields[key];
+      const spec = this.fieldSpec(key);
       let value = values[key];
       if (spec.type === 'int') {
         const digits = arabicDigits(cleanLine(value));
@@ -2312,6 +2422,14 @@ class FormView {
           else if (result.code === 'tooLong') fail(key, V.tooLong(spec.max));
           else if (result.code === 'part') fail(key, V.paragraph(spec.paraMax));
           else if (result.code === 'secret') fail(key, result.message);
+          break;
+        }
+        case 'pagetext': {
+          // As the Worker reads and checks it (validateTextSlot, public/rules.js).
+          const text = textSlotClean(spec.format, value);
+          const problem = textSlotProblem(spec.format, text, { required: Boolean(spec.requiredMsg) });
+          if (problem) fail(key, problem);
+          else secret(key, text, text === stored(key));
           break;
         }
         case 'url': {
@@ -2696,7 +2814,7 @@ class FormView {
    */
   async reloadLatest(code) {
     if (blockedByWrite()) return;
-    const changed = editorChanges(this.cfg.fields, this.cfg.inputKeys, this.initialValues, this.collect());
+    const changed = editorChanges(this.fieldSpecs(), this.cfg.inputKeys, this.initialValues, this.collect());
     const typed = mergeTyped({ previousOf: this.previousOf, previousBase: this.previousBase }, changed, this.initialValues,
       { isCreate: this.isCreate });
     const wantedId = !this.isCreate ? null
@@ -2751,6 +2869,7 @@ function updateCounter(counter, value, spec) {
   // An article body counts as the Worker measures it: as the text reads back (articleTextLength).
   const length = spec.type === 'article'
     ? articleTextLength(cleanText(value))
+    : spec.type === 'pagetext' ? textSlotClean(spec.format, value).length
     : (spec.type === 'paragraphs' ? cleanText(value) : cleanLine(value)).length;
   if (length < spec.max * 0.8) {
     counter.hidden = true;

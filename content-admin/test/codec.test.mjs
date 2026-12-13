@@ -28,6 +28,9 @@ test('KINDS names the content files and their globals', () => {
     teachings: { path: 'content/teachings.js', global: 'TEACHINGS' },
     'club-journal': { path: 'content/club-journal.js', global: 'CLUB_JOURNAL' },
     'home-banner': { path: 'content/home-banner.js', global: 'HOME_BANNER' },
+    'site-text': { path: 'content/site-text.js', global: 'SITE_TEXT' },
+    'page-text': { path: 'content/page-text.js', global: 'PAGE_TEXT' },
+    'journal-text': { path: 'content/journal-text.js', global: 'JOURNAL_TEXT' },
   });
   assert.ok(Object.isFrozen(KINDS) && Object.values(KINDS).every((k) => Object.isFrozen(k)));
   assert.deepEqual(Object.keys(KEY_ORDER), Object.keys(KINDS), 'every kind has a canonical key order');

@@ -75,7 +75,12 @@
                 if (h && !SKIP.test(h)) site.nav[k].href = base + h;
               }
             }
-            loadScript(base + 'js/main.js', function () { absolutize(base); });
+            // ข้อมูลทั่วไปของเว็บที่แก้ได้ในระบบผู้ดูแล (content/site-text.js) ต้องเข้า window.SITE ก่อน js/main.js
+            loadScript(base + 'content/site-text.js', function () {
+              loadScript(base + 'js/text-slots.js', function () {
+                loadScript(base + 'js/main.js', function () { absolutize(base); });
+              });
+            });
           });
         };
         document.head.appendChild(link);

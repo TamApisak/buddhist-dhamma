@@ -53,7 +53,7 @@ public/     หน้าระบบสำหรับผู้แก้ไข (
             กฎของวารสารชมรมอยู่ที่นี่ด้วย (CLUB_JOURNAL_MONTHS, รหัสฉบับ, ปี พ.ศ. และลิงก์ไฟล์ใน assets/)
             form-diff.js คือการเทียบค่าในฟอร์ม (ช่องที่แก้ และข้อความประวัติหรือเนื้อหาบทความที่ถือว่าไม่ได้แก้)
 dev/        เซิร์ฟเวอร์ทดลองในเครื่อง และของจำลอง (GitHub, Access, บันทึกประวัติ)
-test/       ชุดทดสอบ (node:test) และ test/fixtures/ สำเนาไฟล์เนื้อหาทั้ง 9 ไฟล์ที่ตรึงไว้
+test/       ชุดทดสอบ (node:test) และ test/fixtures/ สำเนาไฟล์เนื้อหาทั้ง 12 ไฟล์ที่ตรึงไว้
             (teachers.js และ academic.js วันที่ 30 พ.ย. 2569 อีก 5 ไฟล์วันที่ 5 ธ.ค. 2569 และ club-journal.js กับ
             home-banner.js วันที่ 7 ธ.ค. 2569)
 tools/      run-tests.mjs และ content-format.mjs
@@ -71,7 +71,7 @@ node content-admin/dev/serve.mjs
 เปิด <http://localhost:8797>
 
 - ระบบจริงทำงานกับของจำลอง: Access จำลองลงชื่อให้ `editor@example.com` ทุกคำขอ
-- GitHub จำลองเริ่มจากไฟล์เนื้อหาทั้ง 9 ไฟล์ใน `content/` และรูปใน `assets/images/teachers/`, `assets/images/journals/` และ `assets/images/home/` ของเครื่อง
+- GitHub จำลองเริ่มจากไฟล์เนื้อหาทั้ง 12 ไฟล์ใน `content/` และรูปใน `assets/images/teachers/`, `assets/images/journals/` และ `assets/images/home/` ของเครื่อง
 - **การบันทึกอยู่ในหน่วยความจำเท่านั้น** ไม่แก้ไฟล์ใน repository และไม่ติดต่อ GitHub จริง
 - กด Ctrl+C เพื่อหยุด
 
@@ -89,7 +89,7 @@ node content-admin/dev/serve.mjs
 ```bash
 node content-admin/tools/run-tests.mjs              # ทุกไฟล์ใน test/
 node content-admin/tools/run-tests.mjs api auth     # เฉพาะไฟล์ที่ชื่อมีคำว่า api หรือ auth
-node content-admin/tools/content-format.mjs check   # ตรวจไฟล์เนื้อหาทั้ง 9 ไฟล์
+node content-admin/tools/content-format.mjs check   # ตรวจไฟล์เนื้อหาทั้ง 12 ไฟล์
 ```
 
 - `check` แจ้ง `FAIL` และจบด้วย exit 1 เฉพาะเมื่ออ่านไฟล์ไม่ได้ หรือ codec (`src/codec.js`) parse ไฟล์ไม่ได้ ซึ่งระบบทำงานกับไฟล์นั้นไม่ได้เลย ข้อความ FAIL แนะนำให้รัน `content-format.mjs convert` ถ้าไฟล์ยังเป็น JavaScript แบบเดิม

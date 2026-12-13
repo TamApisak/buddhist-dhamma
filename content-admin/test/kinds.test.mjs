@@ -17,12 +17,13 @@ import { KINDS, KEY_ORDER, entryHash, parseContentFile, serializeContentFile } f
 import { articleHtmlToText, articleTextToHtml } from '../src/text.js';
 import {
   validateAcademic, validateActivity, validateArticle, validateClubJournal, validateHomeBanner, validateJournal, validateMedia,
-  validateTeacher, validateTeaching,
+  validateTeacher, validateTeaching, validateTextSlot,
 } from '../src/validate.js';
 import {
   ARTICLE_TOPICS, CLUB_JOURNAL_MONTHS, LINKED_ENTRIES, RULE_MESSAGES, SITE_PAGES, URL_MAX, articleBodyCheck, articleBodyKey, articleCanonicalText,
   articleLongestPart, articleSecretProblem, articleTextLength, cleanText, linkedFrom, reservedIdProblem,
   sitePathProblem, youtubeIdOf,
+  TEXT_FORMATS,
 } from '../public/rules.js';
 import { saveProblems } from '../tools/content-format.mjs';
 import { createDevAccess } from '../dev/dev-access.mjs';
@@ -848,12 +849,19 @@ test('the largest valid save of every kind fits in WRITE_BODY_LIMIT with room to
     // The id is always "banner". The image files come on top of this: that save has
     // PHOTO_BODY_LIMIT (test/home-banner.test.mjs).
     'home-banner': [validateHomeBanner, 'banner', { alt: th(600) }],
+    // Text spots are only ever updated: their largest save is an update of the format with the most text.
+    'site-text': [validateTextSlot('site-text'), 'site-facebook-url', { text: link() }, 'url'],
+    'page-text': [validateTextSlot('page-text'), 60, { text: th(TEXT_FORMATS.pairs.max) }, 'pairs'],
+    'journal-text': [validateTextSlot('journal-text'), 60, { text: th(TEXT_FORMATS.doc.max) }, 'doc'],
   };
   assert.deepEqual(Object.keys(LARGEST).sort(), Object.keys(KINDS).sort(), 'every kind');
   const sizes = {};
-  for (const [kind, [validate, idLength, input]] of Object.entries(LARGEST)) {
+  for (const [kind, [validate, idLength, input, format]] of Object.entries(LARGEST)) {
     const id = typeof idLength === 'string' ? idLength : 'a'.repeat(idLength);
-    const result = validate(structuredClone(input), create(id));
+    const options = format
+      ? { existing: { id, page: 'journals', label: th(60), format, text: '' }, isCreate: false, id }
+      : create(id);
+    const result = validate(structuredClone(input), options);
     assert.equal(result.ok, true, `${kind}: ${JSON.stringify(result.fields)}`);
     sizes[kind] = Buffer.byteLength(JSON.stringify({ baseHash: 'f'.repeat(32), item: { id, ...input } }));
     // One more character in a full field is refused, so this is the largest valid save.

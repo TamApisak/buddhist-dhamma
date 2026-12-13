@@ -2,7 +2,7 @@
 /**
  * Format tool for the content files the admin edits (KINDS in src/codec.js, DESIGN.md §8):
  * content/teachers.js, academic.js, journals.js, media.js, activities.js, articles.js, teachings.js,
- * club-journal.js, home-banner.js.
+ * club-journal.js, home-banner.js, site-text.js, page-text.js, journal-text.js.
  *
  *   node content-admin/tools/content-format.mjs check
  *       Parses every file with the codec (src/codec.js). Exits 1 (FAIL) only when a file cannot
@@ -41,7 +41,7 @@ import { jpegDimensions } from '../src/image.js';
 import { articleHtmlToText, paragraphsToText } from '../src/text.js';
 import {
   validateAcademic, validateActivity, validateArticle, validateClubJournal, validateHomeBanner, validateId, validateJournal,
-  validateMedia, validateTeacher, validateTeaching,
+  validateMedia, validateTeacher, validateTeaching, validateTextSlot,
 } from '../src/validate.js';
 
 /** The admin's validator for each content file, by its global name. */
@@ -55,6 +55,9 @@ const VALIDATORS = Object.freeze({
   TEACHINGS: validateTeaching,
   CLUB_JOURNAL: validateClubJournal,
   HOME_BANNER: validateHomeBanner,
+  SITE_TEXT: validateTextSlot('site-text'),
+  PAGE_TEXT: validateTextSlot('page-text'),
+  JOURNAL_TEXT: validateTextSlot('journal-text'),
 });
 
 export const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));

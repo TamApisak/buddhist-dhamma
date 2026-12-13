@@ -10,7 +10,7 @@
  * { type, sub?, options? }.
  */
 
-import { articleBodyKey, cleanLine, cleanText } from './rules.js';
+import { articleBodyKey, cleanLine, cleanText, textSlotClean } from './rules.js';
 
 export const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -79,6 +79,8 @@ export function displayText(spec, value) {
   if (spec.type === 'paragraphs') return paragraphsOf(value).join('\n\n');
   // An article body as typed: its line breaks are lists and quotes (cleanText keeps them).
   if (spec.type === 'article') return cleanText(value);
+  // A text spot of a page as the Worker stores it (its line breaks are its form).
+  if (spec.type === 'pagetext') return textSlotClean(spec.format, value);
   return cleanLine(value);
 }
 

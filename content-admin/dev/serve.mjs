@@ -66,7 +66,8 @@ const AUDIENCE = 'dev-aud';
 const SITE_URL = parseSiteUrl(process.env.SITE_URL, 'http://localhost:8765');
 const GITHUB = { owner: 'TamApisak', repo: 'buddhist-dhamma', branch: 'main' };
 const SEED_PATHS = ['content/teachers.js', 'content/academic.js', 'content/club-journal.js', 'content/journals.js',
-  'content/media.js', 'content/activities.js', 'content/articles.js', 'content/teachings.js', 'content/home-banner.js'];
+  'content/media.js', 'content/activities.js', 'content/articles.js', 'content/teachings.js', 'content/home-banner.js',
+  'content/site-text.js', 'content/page-text.js', 'content/journal-text.js'];
 // Images the content files name: teacher photos, the club journal's covers and the home page
 // banner (the Worker checks whether a cover or banner file is already stored, and deletes an
 // issue's covers with it).
