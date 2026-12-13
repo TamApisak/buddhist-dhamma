@@ -225,12 +225,45 @@ ul, ol { margin: 0 0 1em; }
   font-weight: 600;
   color: var(--green-800);
   cursor: pointer;
+  /* ปุ่มไม่หดตามพื้นที่: ถ้าวางไม่พอ js/main.js จัดหัวเว็บใหม่ทีละขั้นแทน (ดูกฎ nav-tight ด้านล่าง) */
+  flex: none;
 }
 .nav-toggle:hover { background: var(--green-50); }
-.nav-toggle svg { width: 22px; height: 22px; }
+/* max-width: none แทนกฎ svg { max-width: 100% } ของทั้งเว็บ ซึ่งทำให้ไอคอนถูกบีบจนหายเมื่อที่ไม่พอ */
+.nav-toggle svg { width: 22px; height: 22px; max-width: none; }
 .nav-toggle .icon-close { display: none; }
 .nav-toggle[aria-expanded="true"] .icon-menu { display: none; }
 .nav-toggle[aria-expanded="true"] .icon-close { display: block; }
+
+/* หัวเว็บบนจอแคบ: โลโก้กับปุ่มเมนูต้องอยู่ในแถวเดียวเสมอ ถ้าวางไม่พอ (เช่น จอ 320 px กับตัวอักษรใหญ่)
+   js/main.js (fitNav) ใส่ class ทีละขั้นจนพอ: nav-tight ลดช่องว่าง, nav-icon ให้ปุ่มเมนูเหลือเฉพาะไอคอน
+   (คำว่า "เมนู" ยังอ่านได้ด้วยโปรแกรมอ่านหน้าจอ) และโลโก้เล็กลง, nav-shrink ให้ชื่อชมรมย่อตามความกว้างจอ */
+html.nav-tight .header-inner { gap: .5rem; }
+html.nav-tight .brand { gap: .5rem; }
+html.nav-tight .nav-toggle { padding: 0 .65rem; gap: .3rem; }
+html.nav-icon .brand-mark { width: 40px; height: 40px; }
+html.nav-icon .nav-toggle { width: 48px; padding: 0; justify-content: center; }
+html.nav-icon .nav-toggle-label {
+  position: absolute;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+/* .brand อยู่เฉพาะในหัวเว็บ (ชื่อชมรมท้ายเว็บใช้ .brand-name/.brand-sub เหมือนกัน จึงต้องขึ้นต้นด้วย .brand) */
+html.nav-shrink .brand { flex: 0 1 auto; min-width: 0; }
+html.nav-shrink .brand .brand-text { min-width: 0; }
+html.nav-shrink .brand .brand-name { font-size: min(1.05rem, 5.9vw); }
+html.nav-shrink .brand .brand-sub { font-size: min(.85rem, 4.8vw); }
+html.nav-shrink .brand .brand-name,
+html.nav-shrink .brand .brand-sub {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  /* overflow: hidden ตัดตามกรอบบรรทัด ซึ่งเตี้ยกว่าสระล่างและหางตัวอักษร (เช่น สระอุใต้ พ และหาง ฐ)
+     จึงขยายกรอบขึ้นลงด้วย padding แล้วหักคืนด้วย margin ติดลบ ขนาดหัวเว็บจึงเท่าเดิม */
+  padding-block: .3em; margin-block: -.3em;
+}
 
 /* เมนูบนมือถือ: แผงเต็มจอใต้ส่วนหัว */
 .site-nav {

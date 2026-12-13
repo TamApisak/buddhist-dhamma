@@ -322,10 +322,14 @@
     var label = $('.nav-toggle-label', btn);
 
     function setOpen(open) {
+      var wasOpen = btn.getAttribute('aria-expanded') === 'true';
       btn.setAttribute('aria-expanded', String(open));
       nav.classList.toggle('is-open', open);
       document.body.classList.toggle('nav-open', open);
       if (label) label.textContent = open ? 'ปิด' : 'เมนู';
+      // A fit made while the menu was open (e.g. after a text-size change in the menu) measured the label 'ปิด',
+      // which is narrower than 'เมนู', and on desktops a page without its scrollbar, so fit the closed header again.
+      if (wasOpen && !open) fitNav();
     }
     btn.addEventListener('click', function () {
       setOpen(btn.getAttribute('aria-expanded') !== 'true');
@@ -343,28 +347,48 @@
     // From 1260px (css/style.css) the header has two rows and the menu is the second row. When that row does
     // not fit, html.nav-compact first gives its items narrower padding; when even that does not fit,
     // e.g. at the larger text sizes, html.nav-collapse keeps the menu button instead of overflowing the page.
+    // Below 1260px (and in a collapsed row) the header is the logo and the menu button side by side. When they do
+    // not fit, e.g. a narrow phone with a large text size, the PHONE_FIT classes are added one at a time until they
+    // do: nav-tight narrows the gaps, nav-icon shows only the button's icon (its label stays for screen readers)
+    // with a smaller logo, and nav-shrink lets the club name scale down with the screen width. So the button
+    // never goes past the screen edge, and its icon is never squeezed away.
+    var PHONE_FIT = ['nav-tight', 'nav-icon', 'nav-shrink'];
     function fitNav() {
       var root = document.documentElement;
       var inner = $('.header-inner');
       var was = root.classList.contains('nav-collapse');
       root.classList.remove('nav-collapse');
       root.classList.remove('nav-compact');
+      PHONE_FIT.forEach(function (c) { root.classList.remove(c); });
       var overflows = function () { return inner.scrollWidth > inner.clientWidth + 1; };
       var compact = !!inner && window.innerWidth >= 1260 && overflows();
       root.classList.toggle('nav-compact', compact);
       var collapse = compact && overflows();
       if (collapse) root.classList.remove('nav-compact');
       root.classList.toggle('nav-collapse', collapse);
+      if (inner && (collapse || window.innerWidth < 1260)) {
+        for (var i = 0; i < PHONE_FIT.length && overflows(); i++) root.classList.add(PHONE_FIT[i]);
+      }
       // The row disappeared under the focused control (e.g. the text-size button): move focus to the menu button.
       if (!was && collapse && nav.contains(document.activeElement)) btn.focus();
       if (was && !collapse && window.innerWidth >= 1260 && btn.getAttribute('aria-expanded') === 'true') setOpen(false);
     }
     var pending = false;
-    window.addEventListener('resize', function () {
+    function scheduleFit() {
       if (pending) return;
       pending = true;
       window.requestAnimationFrame(function () { pending = false; fitNav(); });
-    });
+    }
+    window.addEventListener('resize', scheduleFit);
+    // The club name and the button label can also change width without a resize, e.g. when the browser translates
+    // the page (and translates the label again after each open/close). While the menu is open this waits: closing
+    // it refits, and a label change then is seen again.
+    var brandText = $('.site-header .brand-text');
+    if (window.ResizeObserver) {
+      var ro = new ResizeObserver(function () { if (btn.getAttribute('aria-expanded') !== 'true') scheduleFit(); });
+      if (brandText) ro.observe(brandText);
+      if (label) ro.observe(label);
+    }
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitNav, function () {});
     refitNav = fitNav;
     fitNav();
