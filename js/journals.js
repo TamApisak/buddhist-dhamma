@@ -10,6 +10,7 @@
   var S = window.Site; if (!S) return;
   var esc = S.esc, I = S.ICONS;
   var NEW_TAB = '<span class="visually-hidden"> (เปิดในแท็บใหม่)</span>';
+  var DOWNLOAD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 19h14"/></svg>';
   var NBSP = '\u00a0';   // ช่องว่างแบบไม่ตัดบรรทัด
   var WJ = '\u2060';     // ตัวเชื่อมที่มองไม่เห็น: ไม่ให้ตัดบรรทัดระหว่างข้อความกับไอคอนที่ตามมา
   // ภาพปกทุกฉบับสัดส่วน 906 × 1280 ตั้งชื่อตามรหัสฉบับ: assets/images/journals/<id>-453.jpg และ <id>-906.jpg
@@ -122,9 +123,37 @@
       (lazy ? ' loading="lazy"' : ' fetchpriority="high"') + ' decoding="async">';
   }
   // named: ต่อชื่อฉบับ (ซ่อนไว้สำหรับโปรแกรมอ่านหน้าจอ) เมื่อปุ่มอยู่ในรายการหลายฉบับ ลิงก์แต่ละฉบับจึงชื่อไม่ซ้ำกัน
+  // ฉบับที่มีภาพหน้าวารสาร (assets/journals/pages.js) อ่านบนเว็บได้ที่ journal-read.html ในแท็บเดิม
+  // ฉบับอื่นที่มีลิงก์ เปิดลิงก์นั้นในแท็บใหม่
+  function readerHref(i, pdfPage) {
+    var p = window.JOURNAL_PAGES;
+    if (!p || !Object.prototype.hasOwnProperty.call(p, i.id) || !(Number(p[i.id].pages) > 0)) return '';
+    return 'journal-read.html?id=' + encodeURIComponent(i.id) + (pdfPage ? '#p' + pdfPage : '');
+  }
   function readButton(i, cls, named) {
-    return '<a class="' + cls + '" href="' + esc(i.link) + '" target="_blank" rel="noopener noreferrer">' +
-      I.book + '<span>อ่านฉบับนี้</span>' + (named ? '<span class="visually-hidden"> ' + esc(issueName(i)) + '</span>' : '') + NEW_TAB + '</a>';
+    var reader = readerHref(i);
+    var label = I.book + '<span>อ่านฉบับนี้</span>' + (named ? '<span class="visually-hidden"> ' + esc(issueName(i)) + '</span>' : '');
+    if (reader) return '<a class="' + cls + '" href="' + esc(reader) + '">' + label + '</a>';
+    return '<a class="' + cls + '" href="' + esc(i.link) + '" target="_blank" rel="noopener noreferrer">' + label + NEW_TAB + '</a>';
+  }
+  // ไฟล์ PDF ในเว็บไซต์นี้ (ลิงก์ไปเว็บอื่นใช้ปุ่มดาวน์โหลดไม่ได้)
+  function pdfHref(i) {
+    if (!i.link || !/\.pdf$/i.test(i.link)) return '';
+    try { return new URL(i.link, location.href).origin === location.origin ? i.link : ''; } catch (e) { return ''; }
+  }
+  function downloadButton(i, cls, named) {
+    var pdf = pdfHref(i);
+    if (!pdf) return '';
+    return '<a class="' + cls + '" href="' + esc(pdf) + '" download="' + esc('วารสารชมรมญาติธรรม ' + issueName(i) + '.pdf') + '">' +
+      DOWNLOAD + '<span>ดาวน์โหลด PDF</span>' + (named ? '<span class="visually-hidden"> ' + esc(issueName(i)) + '</span>' : '') + '</a>';
+  }
+  // สารบัญ: เลขหน้าที่พิมพ์ในวารสาร + offset (assets/journals/pages.js) = ลำดับหน้าในไฟล์ PDF
+  function pdfPageOf(i, printed) {
+    var p = window.JOURNAL_PAGES && Object.prototype.hasOwnProperty.call(window.JOURNAL_PAGES, i.id) ? window.JOURNAL_PAGES[i.id] : null;
+    var m = /\d+/.exec(printed || '');
+    if (!p || !m) return 0;
+    var n = Number(m[0]) + (Math.max(0, Math.floor(Number(p.offset)) || 0));
+    return n >= 1 && n <= Number(p.pages) ? n : 0;
   }
 
   function renderClubJournal() {
@@ -156,7 +185,8 @@
         (period(latest) ? '<p class="cj-feature-months">' + monthsHtml(latest.months, latest.year) + '</p>' : '') +
         (latest.scene ? '<p class="cj-feature-scene"><span class="cj-scene-label">ภาพปก</span> ' + phrases(latest.scene) + '</p>' : '') +
         '<div class="cj-feature-actions">' +
-          (latest.link ? readButton(latest, 'btn btn-primary') : '') +
+          (latest.link || readerHref(latest) ? readButton(latest, 'btn btn-primary') : '') +
+          downloadButton(latest, 'btn btn-secondary') +
           (latest.contents.length ? '<a class="btn btn-secondary" href="#' + esc(tocId(latest)) + '">' + I.book + '<span>ดูสารบัญ</span></a>' : '') +
           '<button type="button" class="btn btn-secondary" data-cj-open="' + esc(latest.id) + '" aria-haspopup="dialog">' + I.image + '<span>ดูปกขนาดใหญ่</span></button>' +
         '</div>' +
@@ -234,8 +264,10 @@
       return t.split(/(,\s*|\s+และ)/).map(function (part, n) { return n % 2 ? esc(part) : (part ? kw(esc(part)) : ''); }).join('');
     }
     function entry(c) {
+      var href = readerHref(this, pdfPageOf(this, c.page));
       return '<li class="cj-toc-item">' +
-        '<span class="cj-toc-title">' + names(esc(c.title)) + '</span>' +
+        (href ? '<a class="cj-toc-title" href="' + esc(href) + '">' + names(esc(c.title)) + '</a>'
+          : '<span class="cj-toc-title">' + names(esc(c.title)) + '</span>') +
         (c.authors ? '<span class="cj-toc-authors">' + authorsHtml(c.authors) + '</span>' : '') +
         (c.page ? '<span class="cj-toc-page">' + nw('หน้า ' + c.page) + '</span>' : '') +
       '</li>';
@@ -247,8 +279,9 @@
           (period(i) ? ' <span class="cj-toc-period">' + monthsHtml(i.months, i.year) + '</span>' : '') +
           ' <span class="cj-toc-count">' + nw(i.contents.length + ' เรื่อง') + '</span>' +
         '</summary>' +
-        '<ol class="cj-toc-list" role="list">' + i.contents.map(entry).join('') + '</ol>' +
-        (i.link ? '<p class="cj-toc-read">' + readButton(i, 'btn btn-secondary btn-sm', true) + '</p>' : '') +
+        '<ol class="cj-toc-list" role="list">' + i.contents.map(entry, i).join('') + '</ol>' +
+        (i.link || readerHref(i) ? '<p class="cj-toc-read">' + readButton(i, 'btn btn-secondary btn-sm', true) +
+          downloadButton(i, 'btn btn-secondary btn-sm', true) + '</p>' : '') +
       '</details>';
     }).join('');
     section.hidden = false;
@@ -284,6 +317,7 @@
     var lbLatest = document.getElementById('cj-lb-latest');
     var lbLive = document.getElementById('cj-lb-live');
     var lbRead = document.getElementById('cj-lb-read');
+    var lbReadNewTab = lbRead.querySelector('.visually-hidden');
     var closeBtn = dlg.querySelector('[data-cj-close]');
     var prevBtn = dlg.querySelector('[data-cj-step="-1"]');
     var nextBtn = dlg.querySelector('[data-cj-step="1"]');
@@ -338,8 +372,15 @@
       hi.onload = function () { if (chrono[current] === i) lbImg.src = hi.src; };
       hi.src = coverSrc(i, 906);
       // ปุ่ม "อ่านฉบับนี้" แสดงเฉพาะฉบับที่มีลิงก์ในข้อมูล
-      if (i.link) { lbRead.href = i.link; lbRead.hidden = false; }
-      else { lbRead.hidden = true; lbRead.removeAttribute('href'); }
+      // อ่านบนเว็บไซต์ (journal-read.html) ในแท็บเดิม หรือเปิดลิงก์ของฉบับในแท็บใหม่
+      var reader = readerHref(i);
+      if (reader || i.link) {
+        lbRead.href = reader || i.link;
+        if (reader) { lbRead.removeAttribute('target'); lbRead.removeAttribute('rel'); }
+        else { lbRead.target = '_blank'; lbRead.rel = 'noopener noreferrer'; }
+        lbReadNewTab.hidden = !!reader;
+        lbRead.hidden = false;
+      } else { lbRead.hidden = true; lbRead.removeAttribute('href'); }
       setStep(prevBtn, chrono[idx - 1], 'ฉบับก่อนหน้า');
       setStep(nextBtn, chrono[idx + 1], 'ฉบับถัดไป');
       if (announce) lbLive.textContent = issueName(i) + ' ' + period(i) + (isLatest ? ' (ฉบับล่าสุด)' : '');

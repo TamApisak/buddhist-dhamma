@@ -514,7 +514,10 @@
 .cj-toc-title { grid-column: 2; color: var(--ink); font-weight: 500; line-height: 1.7; text-wrap: pretty; }
 .cj-toc-authors { grid-column: 2; margin-top: .15rem; color: var(--ink-2); font-size: .92rem; line-height: 1.6; text-wrap: pretty; }
 .cj-toc-page { grid-column: 3; grid-row: 1; padding-top: .12rem; color: var(--muted); font-size: .9rem; line-height: 1.6; text-align: right; }
-.cj-toc-read { margin: 0; padding: .35rem var(--pad) 1.1rem; }
+.cj-toc-read { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0; padding: .35rem var(--pad) 1.1rem; }
+/* ชื่อเรื่องที่อ่านบนเว็บไซต์ได้: กดแล้วไปยังหน้านั้นในหน้าอ่านวารสาร */
+a.cj-toc-title { color: var(--green-800); text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: var(--gold-500); text-underline-offset: .22em; }
+a.cj-toc-title:hover { color: var(--green-600); text-decoration-color: currentColor; }
 /* กรอบแคบ (มือถือ หรือตัวอักษรใหญ่): เลขหน้าย้ายไปใต้ชื่อเรื่องและผู้เขียน ชื่อเรื่องจึงได้ความกว้างเต็มบรรทัด */
 @container (max-width: 32em) {
   .cj-toc-item { grid-template-columns: 1.6rem minmax(0, 1fr); column-gap: .45rem; }
@@ -948,3 +951,58 @@ html.cj-lb-open, html.cj-lb-open body { overflow: hidden; }
   }
   .cj-lb-read { gap: .45rem; padding-inline: .85rem; }
 }
+
+/* =====================================================================
+   หน้าอ่านวารสาร (journal-read.html)
+   ===================================================================== */
+.jr-head { padding: clamp(1.25rem, 3vw, 2.25rem) 0 1.25rem; background: var(--ivory); border-bottom: 1px solid var(--line); }
+/* ส่วนหัวกว้างเท่าแนวหน้าวารสารด้านล่าง */
+.jr-head > .container { max-width: 908px; }
+.jr-back { margin: 0 0 .75rem; }
+.jr-back a { display: inline-flex; align-items: center; gap: .35rem; min-height: 44px; color: var(--green-800); font-weight: 600; text-decoration: none; }
+.jr-back a:hover { text-decoration: underline; }
+.jr-back svg { width: 1.1em; height: 1.1em; transform: rotate(180deg); }
+.jr-kicker { margin: 0; color: var(--gold-700); font-weight: 600; }
+.jr-title { margin: .2rem 0 .3rem; color: var(--green-900); font-size: clamp(1.7rem, 1.3rem + 2vw, 2.4rem); line-height: 1.35; }
+.jr-meta { margin: 0 0 1rem; color: var(--ink-2); }
+.jr-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.jr-actions:empty { display: none; }
+.jr-actions .btn { flex-wrap: wrap; justify-content: center; }
+.jr-actions .btn svg { width: 1.15em; height: 1.15em; flex: none; }
+.jr-size { margin-left: .4rem; font-size: .85em; font-weight: 500; opacity: .85; }
+/* สารบัญ: พับไว้ กดเพื่อเปิด แต่ละเรื่องพาไปยังหน้านั้น */
+.jr-toc { container-type: inline-size; margin-top: 1.1rem; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+.jr-toc > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .6rem; min-height: 48px; padding: .5rem 2.6rem .5rem 1rem; position: relative; list-style: none; cursor: pointer; color: var(--green-900); font-weight: 600; }
+.jr-toc > summary::-webkit-details-marker { display: none; }
+.jr-toc > summary::after { content: ""; position: absolute; right: 1.1rem; top: 50%; width: .55em; height: .55em; margin-top: -.4em; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform var(--dur) var(--ease); }
+.jr-toc[open] > summary::after { margin-top: -.1em; transform: rotate(-135deg); }
+.jr-toc-head { display: inline-flex; align-items: center; gap: .45rem; }
+.jr-toc-head svg { width: 1.15em; height: 1.15em; color: var(--gold-700); }
+.jr-toc-count { color: var(--ink-2); font-weight: 500; font-size: .92rem; }
+.jr-toc-list { margin: 0; padding: 0 .5rem .5rem; list-style: none; border-top: 1px solid var(--line); }
+.jr-toc-list li + li { border-top: 1px dashed var(--line); }
+.jr-toc-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; padding: .7rem .5rem; color: var(--ink); text-decoration: none; border-radius: 6px; }
+a.jr-toc-link:hover { background: var(--ivory); }
+a.jr-toc-link:hover .jr-toc-title { color: var(--green-600); text-decoration: underline; }
+.jr-toc-title { grid-column: 1; font-weight: 600; color: var(--green-900); line-height: 1.6; text-wrap: pretty; }
+.jr-toc-authors { grid-column: 1; color: var(--ink-2); font-size: .92rem; line-height: 1.6; }
+.jr-toc-page { grid-column: 2; grid-row: 1; color: var(--gold-700); font-weight: 600; white-space: nowrap; }
+/* กรอบแคบ: เลขหน้าย้ายไปใต้ชื่อเรื่อง ชื่อเรื่องจึงได้ความกว้างเต็มบรรทัด */
+@container (max-width: 26em) {
+  .jr-toc-link { grid-template-columns: minmax(0, 1fr); }
+  .jr-toc-page { grid-column: 1; grid-row: auto; font-size: .92rem; }
+}
+/* หน้าวารสาร: เรียงลงมา กว้างไม่เกิน 860 px บนจอเล็กเต็มความกว้างจอ */
+.jr-reader { padding: 1.25rem 0 5.5rem; background: #e9e5dc; }
+.jr-pages { display: grid; gap: clamp(.5rem, 1.5vw, 1rem); max-width: 860px; margin: 0 auto; padding: 0 clamp(0px, 2vw, 1rem); list-style: none; }
+.jr-page { scroll-margin-top: .5rem; background: #fff; box-shadow: 0 1px 3px rgba(31, 61, 43, .18); }
+.jr-page img { display: block; width: 100%; height: auto; }
+.jr-end { padding-top: 2rem; text-align: center; }
+.jr-end p { margin: 0 0 .9rem; color: var(--green-900); font-family: var(--font-head); font-size: 1.15rem; }
+.jr-end .jr-actions { justify-content: center; }
+/* แถบเลือกหน้า: ลอยมุมล่างซ้าย (มุมขวามีปุ่มกลับขึ้นด้านบน) */
+.jr-bar { position: fixed; left: max(.75rem, env(safe-area-inset-left)); bottom: max(.9rem, env(safe-area-inset-bottom)); z-index: 40; display: flex; align-items: center; gap: .4rem; min-height: 48px; padding: .3rem .8rem .3rem 1rem; color: #fff; background: rgba(31, 61, 43, .92); border-radius: 999px; box-shadow: 0 2px 10px rgba(0, 0, 0, .25); font-weight: 600; }
+.jr-goto { min-height: 40px; padding: 0 .4rem; color: var(--green-900); background: #fff; border: 0; border-radius: 8px; font: inherit; font-variant-numeric: tabular-nums; }
+.jr-goto:focus-visible { outline: 3px solid var(--gold-500); outline-offset: 2px; }
+.jr-bar-total { font-variant-numeric: tabular-nums; }
+@media print { .jr-bar, .jr-head .jr-actions, .jr-end { display: none; } .jr-reader { background: none; } }
